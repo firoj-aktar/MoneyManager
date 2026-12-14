@@ -1,0 +1,557 @@
+package com.moneymanager.app.feature.reports
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DateRangePicker
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDateRangePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.moneymanager.app.core.common.CsvPdfExporter
+import com.moneymanager.app.core.common.DateTimeUtils
+import com.moneymanager.app.core.common.MoneyFormatter
+import com.moneymanager.app.core.designsystem.AppColors
+import com.moneymanager.app.core.designsystem.AppIcons
+import com.moneymanager.app.core.designsystem.DonutChart
+import com.moneymanager.app.core.designsystem.DonutSlice
+import com.moneymanager.app.core.designsystem.EmptyStateView
+import com.moneymanager.app.core.designsystem.IconBadge
+import com.moneymanager.app.core.designsystem.IncomeExpenseVicoChart
+import com.moneymanager.app.core.designsystem.PremiumCard
+import com.moneymanager.app.core.designsystem.tabular
+import com.moneymanager.app.core.domain.FinancialCalculator
+import com.moneymanager.app.core.model.TransactionType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.ZoneOffset
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ReportsScreen(
+    state: ReportsUiState,
+    onSelectTab: (ReportTab) -> Unit,
+    onPrevMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onPrevYear: () -> Unit,
+    onNextYear: () -> Unit,
+    onCategoryTypeToggle: (TransactionType) -> Unit,
+    onUpdateCustomFilter: ((CustomReportFilter) -> CustomReportFilter) -> Unit,
+    onViewAccountTransactions: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var showCustomRangePicker by remember { mutableStateOf(false) }
+
+    val currency = state.settings.currency
+    val dateFormat = state.settings.dateFormat
+
+    val exportTx = when (state.activeTab) {
+        ReportTab.CUSTOM -> state.customTransactions
+        ReportTab.YEARLY -> state.allTransactions.filter {
+            DateTimeUtils.parseLocalDate(it.transactionDate)?.year == state.selectedYear
+        }
+        else -> state.monthlyTransactions
+    }
+    val exportSummary = when (state.activeTab) {
+        ReportTab.CUSTOM -> state.customSummary
+        ReportTab.YEARLY -> FinancialCalculator.calculatePeriodSummary(
+            exportTx,
+            java.time.LocalDate.of(state.selectedYear, 1, 1),
+            java.time.LocalDate.of(state.selectedYear, 12, 31),
+            includePreviousComparison = false
+        )
+        else -> state.monthlySummary
+    }
+    val exportPeriodLabel = when (state.activeTab) {
+        ReportTab.YEARLY -> state.selectedYear.toString()
+        ReportTab.CUSTOM -> "${DateTimeUtils.formatDate(state.customFilter.startDate, dateFormat)} to ${DateTimeUtils.formatDate(state.customFilter.endDate, dateFormat)}"
+        else -> DateTimeUtils.formatMonthYear(state.selectedMonth, full = true)
+    }
+
+    val csvLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val res = runCatching {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { os ->
+                            CsvPdfExporter.exportTransactionsCsv(
+                                os, exportTx, state.categories, state.accounts, currency, dateFormat
+                            )
+                        } ?: error("Unable to open destination file.")
+                    }
+                }
+                snackbarHostState.showSnackbar(
+                    if (res.isSuccess) "CSV report exported (${exportTx.size} transactions)."
+                    else "CSV export failed: ${res.exceptionOrNull()?.message}"
+                )
+            }
+        }
+    }
+
+    val pdfLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val res = runCatching {
+                    withContext(Dispatchers.IO) {
+                        val breakdown = FinancialCalculator.calculateCategoryBreakdown(
+                            exportTx, state.categories, TransactionType.EXPENSE
+                        )
+                        context.contentResolver.openOutputStream(uri)?.use { os ->
+                            CsvPdfExporter.exportSummaryPdf(
+                                context, os, "${state.activeTab.label} Report", exportPeriodLabel,
+                                exportSummary, breakdown, exportTx, state.categories, state.accounts,
+                                currency, dateFormat
+                            )
+                        } ?: error("Unable to open destination file.")
+                    }
+                }
+                snackbarHostState.showSnackbar(
+                    if (res.isSuccess) "PDF report exported."
+                    else "PDF export failed: ${res.exceptionOrNull()?.message}"
+                )
+            }
+        }
+    }
+
+    Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .padding(padding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Text("Reports & Analytics", style = MaterialTheme.typography.headlineSmall)
+            }
+
+            // Export Actions
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { csvLauncher.launch("money_manager_report_${DateTimeUtils.todayIso()}.csv") },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.Description, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Export CSV")
+                    }
+                    OutlinedButton(
+                        onClick = { pdfLauncher.launch("money_manager_report_${DateTimeUtils.todayIso()}.pdf") },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Export PDF")
+                    }
+                }
+            }
+
+            // Report Tabs
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ReportTab.entries.forEach { tab ->
+                        FilterChip(
+                            selected = state.activeTab == tab,
+                            onClick = { onSelectTab(tab) },
+                            label = { Text(tab.label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                        )
+                    }
+                }
+            }
+
+            when (state.activeTab) {
+                ReportTab.MONTHLY -> {
+                    item {
+                        PeriodSwitcher(
+                            label = DateTimeUtils.formatMonthYear(state.selectedMonth, full = true),
+                            onPrev = onPrevMonth,
+                            onNext = onNextMonth
+                        )
+                    }
+                    item {
+                        SummaryGridCard(state.monthlySummary, currency)
+                    }
+                    item {
+                        PremiumCard {
+                            val expSlices = FinancialCalculator.calculateCategoryBreakdown(
+                                state.monthlyTransactions, state.categories, TransactionType.EXPENSE
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Expense Mix", style = MaterialTheme.typography.titleMedium)
+                                if (expSlices.isEmpty()) {
+                                    Text("No expenses in this month.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                        DonutChart(
+                                            slices = expSlices.take(6).map {
+                                                DonutSlice(it.categoryName, it.totalMinorUnits, Color(it.color), "${it.percentage.toPlainString()}%")
+                                            },
+                                            centerTitle = "Spent",
+                                            centerValue = MoneyFormatter.formatCompact(state.monthlySummary.expenseMinorUnits, currency),
+                                            diameter = 136.dp
+                                        )
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            expSlices.take(5).forEach { c ->
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                    Text(c.categoryName, style = MaterialTheme.typography.bodySmall)
+                                                    Text("${c.percentage.toPlainString()}%", style = MaterialTheme.typography.labelSmall.tabular())
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                ReportTab.YEARLY -> {
+                    item {
+                        PeriodSwitcher(
+                            label = state.selectedYear.toString(),
+                            onPrev = onPrevYear,
+                            onNext = onNextYear
+                        )
+                    }
+                    item {
+                        PremiumCard {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Annual Summary (${state.yearlyReport.year})", style = MaterialTheme.typography.titleMedium)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    LabeledMetric("Income", MoneyFormatter.format(state.yearlyReport.totalIncomeMinorUnits, currency), AppColors.Income)
+                                    LabeledMetric("Expense", MoneyFormatter.format(state.yearlyReport.totalExpenseMinorUnits, currency), AppColors.Expense)
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    LabeledMetric("Savings", MoneyFormatter.format(state.yearlyReport.totalSavingsMinorUnits, currency, showSign = true), AppColors.Savings)
+                                    LabeledMetric("Savings Rate", "${state.yearlyReport.savingsRatePercent.toPlainString()}%", AppColors.Teal)
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        PremiumCard {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Month-wise Cash Flow", style = MaterialTheme.typography.titleMedium)
+                                IncomeExpenseVicoChart(state.yearlyReport.months, currency.symbol)
+                            }
+                        }
+                    }
+                    items(state.yearlyReport.months, key = { it.month }) { m ->
+                        PremiumCard(contentPadding = PaddingValues(12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(m.monthLabel, style = MaterialTheme.typography.titleSmall, modifier = Modifier.width(44.dp))
+                                Text("+${MoneyFormatter.formatCompact(m.incomeMinorUnits, currency)}", style = MaterialTheme.typography.bodySmall.tabular(), color = AppColors.Income)
+                                Text("-${MoneyFormatter.formatCompact(m.expenseMinorUnits, currency)}", style = MaterialTheme.typography.bodySmall.tabular(), color = AppColors.Expense)
+                                Text(
+                                    MoneyFormatter.formatCompact(m.savingsMinorUnits, currency),
+                                    style = MaterialTheme.typography.titleSmall.tabular(),
+                                    color = if (m.savingsMinorUnits >= 0L) AppColors.Savings else AppColors.Expense
+                                )
+                            }
+                        }
+                    }
+                }
+
+                ReportTab.CATEGORY -> {
+                    item {
+                        PeriodSwitcher(
+                            label = DateTimeUtils.formatMonthYear(state.selectedMonth, full = true),
+                            onPrev = onPrevMonth,
+                            onNext = onNextMonth
+                        )
+                    }
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(TransactionType.EXPENSE, TransactionType.INCOME).forEach { t ->
+                                FilterChip(
+                                    selected = state.categoryTypeToggle == t,
+                                    onClick = { onCategoryTypeToggle(t) },
+                                    label = { Text(t.label) }
+                                )
+                            }
+                        }
+                    }
+                    if (state.categoryBreakdown.isEmpty()) {
+                        item { EmptyStateView("No Category Data", "No ${state.categoryTypeToggle.label.lowercase()} transactions in this month.") }
+                    } else {
+                        items(state.categoryBreakdown, key = { it.categoryId }) { item ->
+                            PremiumCard(contentPadding = PaddingValues(12.dp)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    IconBadge(AppIcons.byKey(item.icon), Color(item.color), size = 38.dp)
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(item.categoryName, style = MaterialTheme.typography.titleSmall)
+                                        Text("${item.transactionCount} txn(s) · ${item.percentage.toPlainString()}%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Text(MoneyFormatter.format(item.totalMinorUnits, currency), style = MaterialTheme.typography.titleSmall.tabular())
+                                }
+                            }
+                        }
+                    }
+                }
+
+                ReportTab.ACCOUNT -> {
+                    if (state.accountRows.isEmpty()) {
+                        item { EmptyStateView("No Accounts", "Create an account to inspect balances and flows.") }
+                    } else {
+                        items(state.accountRows, key = { it.account.accountId }) { row ->
+                            PremiumCard(onClick = { onViewAccountTransactions(row.account.accountId) }) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(row.account.accountName, style = MaterialTheme.typography.titleMedium)
+                                        Text(MoneyFormatter.format(row.computedBalanceMinorUnits, currency), style = MaterialTheme.typography.titleMedium.tabular())
+                                    }
+                                    Text(
+                                        "Income: ${MoneyFormatter.format(row.totalIncomeMinorUnits, currency)}  ·  Expense: ${MoneyFormatter.format(row.totalExpenseMinorUnits, currency)}",
+                                        style = MaterialTheme.typography.bodySmall.tabular(),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        "Transfers In: ${MoneyFormatter.format(row.incomingTransferMinorUnits, currency)}  ·  Out: ${MoneyFormatter.format(row.outgoingTransferMinorUnits, currency)}",
+                                        style = MaterialTheme.typography.labelSmall.tabular(),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                ReportTab.PAYMENT -> {
+                    item {
+                        PeriodSwitcher(
+                            label = DateTimeUtils.formatMonthYear(state.selectedMonth, full = true),
+                            onPrev = onPrevMonth,
+                            onNext = onNextMonth
+                        )
+                    }
+                    if (state.paymentRows.isEmpty()) {
+                        item { EmptyStateView("No Payment Data", "No transactions recorded in this month.") }
+                    } else {
+                        items(state.paymentRows, key = { it.paymentMethod.name }) { row ->
+                            PremiumCard {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Column {
+                                        Text(row.paymentMethod.label, style = MaterialTheme.typography.titleSmall)
+                                        Text("${row.transactionCount} txn(s) · ${row.expenseSharePercent.toPlainString()}% of expenses", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text("Exp: ${MoneyFormatter.format(row.expenseMinorUnits, currency)}", style = MaterialTheme.typography.bodySmall.tabular(), color = AppColors.Expense)
+                                        if (row.incomeMinorUnits > 0L) {
+                                            Text("Inc: ${MoneyFormatter.format(row.incomeMinorUnits, currency)}", style = MaterialTheme.typography.labelSmall.tabular(), color = AppColors.Income)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                ReportTab.CUSTOM -> {
+                    item {
+                        PremiumCard {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = { showCustomRangePicker = true },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        "${DateTimeUtils.formatDate(state.customFilter.startDate, dateFormat)}  →  ${DateTimeUtils.formatDate(state.customFilter.endDate, dateFormat)}"
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = state.customFilter.type == null,
+                                        onClick = { onUpdateCustomFilter { it.copy(type = null) } },
+                                        label = { Text("All Types") }
+                                    )
+                                    TransactionType.entries.forEach { t ->
+                                        FilterChip(
+                                            selected = state.customFilter.type == t,
+                                            onClick = { onUpdateCustomFilter { it.copy(type = t) } },
+                                            label = { Text(t.label) }
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = state.customFilter.accountId == null,
+                                        onClick = { onUpdateCustomFilter { it.copy(accountId = null) } },
+                                        label = { Text("All Accounts") }
+                                    )
+                                    state.accounts.forEach { a ->
+                                        FilterChip(
+                                            selected = state.customFilter.accountId == a.accountId,
+                                            onClick = { onUpdateCustomFilter { it.copy(accountId = a.accountId) } },
+                                            label = { Text(a.accountName) }
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = state.customFilter.categoryId == null,
+                                        onClick = { onUpdateCustomFilter { it.copy(categoryId = null) } },
+                                        label = { Text("All Categories") }
+                                    )
+                                    state.categories.forEach { cat ->
+                                        FilterChip(
+                                            selected = state.customFilter.categoryId == cat.categoryId,
+                                            onClick = { onUpdateCustomFilter { it.copy(categoryId = cat.categoryId) } },
+                                            label = { Text(cat.name) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    item { SummaryGridCard(state.customSummary, currency) }
+                    item {
+                        Text("${state.customTransactions.size} matching transaction(s)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCustomRangePicker) {
+        val picker = rememberDateRangePickerState()
+        DatePickerDialog(
+            onDismissRequest = { showCustomRangePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    val s = picker.selectedStartDateMillis?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
+                    val e = picker.selectedEndDateMillis?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
+                    if (s != null && e != null) {
+                        onUpdateCustomFilter { it.copy(startDate = s, endDate = e) }
+                    }
+                    showCustomRangePicker = false
+                }) { Text("Apply") }
+            },
+            dismissButton = { TextButton(onClick = { showCustomRangePicker = false }) { Text("Cancel") } }
+        ) {
+            DateRangePicker(state = picker, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun PeriodSwitcher(label: String, onPrev: () -> Unit, onNext: () -> Unit) {
+    PremiumCard(contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onPrev) {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Previous")
+            }
+            Text(label, style = MaterialTheme.typography.titleMedium)
+            IconButton(onClick = onNext) {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Next")
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryGridCard(
+    summary: com.moneymanager.app.core.domain.PeriodSummary,
+    currency: com.moneymanager.app.core.model.CurrencyCode
+) {
+    PremiumCard {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                LabeledMetric("Total Income", MoneyFormatter.format(summary.incomeMinorUnits, currency), AppColors.Income)
+                LabeledMetric("Total Expense", MoneyFormatter.format(summary.expenseMinorUnits, currency), AppColors.Expense)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                LabeledMetric("Net Cash Flow", MoneyFormatter.format(summary.savingsMinorUnits, currency, showSign = true), AppColors.Savings)
+                LabeledMetric("Savings Rate", "${summary.savingsRatePercent.toPlainString()}%", AppColors.Teal)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LabeledMetric(label: String, value: String, color: Color) {
+    Column {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(2.dp))
+        Text(value, style = MaterialTheme.typography.titleMedium.tabular(), color = color)
+    }
+}

@@ -1,0 +1,399 @@
+package com.moneymanager.app.feature.budgets
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.moneymanager.app.core.common.DateTimeUtils
+import com.moneymanager.app.core.common.MoneyFormatter
+import com.moneymanager.app.core.designsystem.AppColors
+import com.moneymanager.app.core.designsystem.AppIcons
+import com.moneymanager.app.core.designsystem.BudgetProgressBar
+import com.moneymanager.app.core.designsystem.ConfirmDialog
+import com.moneymanager.app.core.designsystem.EmptyStateView
+import com.moneymanager.app.core.designsystem.IconBadge
+import com.moneymanager.app.core.designsystem.PremiumCard
+import com.moneymanager.app.core.designsystem.StatusPill
+import com.moneymanager.app.core.designsystem.tabular
+import com.moneymanager.app.core.model.BudgetAlertLevel
+import com.moneymanager.app.core.model.Category
+
+@Composable
+fun BudgetsScreen(
+    state: BudgetsUiState,
+    onPreviousMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onSaveBudget: (existingId: String?, name: String, totalLimit: String, categoryLimits: Map<String, String>) -> Unit,
+    onDeleteBudget: (budgetId: String) -> Unit,
+    onConsumeFeedback: () -> Unit
+) {
+    var showEditor by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.feedbackMessage) {
+        state.feedbackMessage?.let {
+            snackbarHostState.showSnackbar(it)
+            onConsumeFeedback()
+        }
+    }
+
+    val currency = state.settings.currency
+    val progress = state.progress
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { showEditor = true },
+                containerColor = AppColors.Teal,
+                contentColor = Color.White
+            ) {
+                Icon(
+                    if (progress == null) Icons.Rounded.Add else Icons.Rounded.Edit,
+                    contentDescription = if (progress == null) "Create budget" else "Edit budget"
+                )
+            }
+        }
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .padding(padding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Monthly Budgets", style = MaterialTheme.typography.headlineSmall)
+                    if (progress != null) {
+                        IconButton(onClick = { showDeleteConfirm = true }) {
+                            Icon(Icons.Rounded.Delete, contentDescription = "Delete budget", tint = AppColors.Expense)
+                        }
+                    }
+                }
+            }
+
+            // Month switcher
+            item {
+                PremiumCard(contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = onPreviousMonth) {
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Previous month")
+                        }
+                        Text(
+                            DateTimeUtils.formatMonthYear(state.selectedMonth, full = true),
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        IconButton(onClick = onNextMonth) {
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Next month")
+                        }
+                    }
+                }
+            }
+
+            if (progress == null) {
+                item {
+                    PremiumCard {
+                        EmptyStateView(
+                            title = "No Budget for ${DateTimeUtils.formatMonthYear(state.selectedMonth)}",
+                            subtitle = "Actual spending so far: ${MoneyFormatter.format(state.totalSpentThisMonthMinorUnits, currency)}. Set a total and per-category limit to track warnings at 75%, 90%, and 100%.",
+                            actionLabel = "Create Monthly Budget",
+                            onAction = { showEditor = true }
+                        )
+                    }
+                }
+            } else {
+                // Overall summary card
+                item {
+                    PremiumCard {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(progress.budget.budgetName, style = MaterialTheme.typography.titleLarge)
+                                BudgetAlertPill(progress.overallAlertLevel)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column {
+                                    Text("Spent", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        MoneyFormatter.format(progress.totalSpentMinorUnits, currency),
+                                        style = MaterialTheme.typography.titleLarge.tabular(),
+                                        color = AppColors.Expense
+                                    )
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        if (progress.totalRemainingMinorUnits >= 0L) "Remaining" else "Exceeded by",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        MoneyFormatter.format(kotlin.math.abs(progress.totalRemainingMinorUnits), currency),
+                                        style = MaterialTheme.typography.titleLarge.tabular(),
+                                        color = if (progress.totalRemainingMinorUnits >= 0L) AppColors.Income else AppColors.Expense
+                                    )
+                                }
+                            }
+                            BudgetProgressBar(
+                                utilizationPercent = progress.totalUtilizationPercent,
+                                alertLevel = progress.overallAlertLevel,
+                                height = 10.dp
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    "Limit: ${MoneyFormatter.format(progress.budget.totalLimitMinorUnits, currency)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    "${progress.totalUtilizationPercent.toPlainString()}% used",
+                                    style = MaterialTheme.typography.labelMedium.tabular()
+                                )
+                            }
+                            Text(
+                                "Transfers and income are excluded from expense budgets.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                if (progress.categoryProgress.isNotEmpty()) {
+                    item {
+                        Text("Category Budgets", style = MaterialTheme.typography.titleMedium)
+                    }
+                    items(progress.categoryProgress, key = { it.categoryId }) { cat ->
+                        PremiumCard {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    IconBadge(
+                                        icon = AppIcons.byKey(cat.icon),
+                                        tint = Color(cat.color),
+                                        size = 38.dp,
+                                        iconSize = 18.dp
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(cat.categoryName, style = MaterialTheme.typography.titleSmall)
+                                        Text(
+                                            "${MoneyFormatter.format(cat.spentMinorUnits, currency)} of ${MoneyFormatter.format(cat.limitMinorUnits, currency)}",
+                                            style = MaterialTheme.typography.bodySmall.tabular(),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    BudgetAlertPill(cat.alertLevel)
+                                }
+                                BudgetProgressBar(
+                                    utilizationPercent = cat.utilizationPercent,
+                                    alertLevel = cat.alertLevel
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        if (cat.remainingMinorUnits >= 0L) {
+                                            "Remaining: ${MoneyFormatter.format(cat.remainingMinorUnits, currency)}"
+                                        } else {
+                                            "Over by: ${MoneyFormatter.format(-cat.remainingMinorUnits, currency)}"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall.tabular(),
+                                        color = if (cat.remainingMinorUnits >= 0L) MaterialTheme.colorScheme.onSurfaceVariant else AppColors.Expense
+                                    )
+                                    Text(
+                                        "${cat.utilizationPercent.toPlainString()}%",
+                                        style = MaterialTheme.typography.labelSmall.tabular()
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showEditor) {
+        BudgetEditorDialog(
+            existing = progress?.budget,
+            categories = state.expenseCategories,
+            currencySymbol = currency.symbol,
+            monthLabel = DateTimeUtils.formatMonthYear(state.selectedMonth, full = true),
+            onDismiss = { showEditor = false },
+            onSave = { name, total, catLimits ->
+                onSaveBudget(progress?.budget?.budgetId, name, total, catLimits)
+                showEditor = false
+            }
+        )
+    }
+
+    if (showDeleteConfirm && progress != null) {
+        ConfirmDialog(
+            title = "Delete Budget?",
+            message = "Remove the budget for ${DateTimeUtils.formatMonthYear(state.selectedMonth, full = true)}? Transactions are not affected.",
+            confirmText = "Delete",
+            isDestructive = true,
+            onConfirm = {
+                showDeleteConfirm = false
+                onDeleteBudget(progress.budget.budgetId)
+            },
+            onDismiss = { showDeleteConfirm = false }
+        )
+    }
+}
+
+@Composable
+private fun BudgetAlertPill(level: BudgetAlertLevel) {
+    when (level) {
+        BudgetAlertLevel.NORMAL -> StatusPill("On Track", AppColors.Income)
+        BudgetAlertLevel.WARNING_75 -> StatusPill("75% Warning", AppColors.Warning)
+        BudgetAlertLevel.ALERT_90 -> StatusPill("90% Alert", Color(0xFFF97316))
+        BudgetAlertLevel.EXCEEDED -> StatusPill("Exceeded", AppColors.Expense)
+    }
+}
+
+@Composable
+private fun BudgetEditorDialog(
+    existing: com.moneymanager.app.core.model.Budget?,
+    categories: List<Category>,
+    currencySymbol: String,
+    monthLabel: String,
+    onDismiss: () -> Unit,
+    onSave: (String, String, Map<String, String>) -> Unit
+) {
+    var name by remember { mutableStateOf(existing?.budgetName ?: "$monthLabel Budget") }
+    var totalLimit by remember {
+        mutableStateOf(existing?.totalLimitMinorUnits?.let { MoneyFormatter.minorToEditableString(it) } ?: "")
+    }
+    val categoryLimits = remember(existing, categories) {
+        mutableStateMapOf<String, String>().apply {
+            existing?.categoryBudgets?.forEach { cb ->
+                put(cb.categoryId, MoneyFormatter.minorToEditableString(cb.limitMinorUnits))
+            }
+            if (existing == null) {
+                categories.forEach { cat ->
+                    cat.monthlyBudgetMinorUnits?.let {
+                        put(cat.categoryId, MoneyFormatter.minorToEditableString(it))
+                    }
+                }
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (existing == null) "Create Budget" else "Edit Budget") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .height(380.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Budget Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = totalLimit,
+                    onValueChange = { totalLimit = it },
+                    label = { Text("Total Monthly Limit ($currencySymbol)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(4.dp))
+                Text("Category Limits (Optional)", style = MaterialTheme.typography.labelLarge)
+                categories.forEach { cat ->
+                    OutlinedTextField(
+                        value = categoryLimits[cat.categoryId].orEmpty(),
+                        onValueChange = { categoryLimits[cat.categoryId] = it },
+                        label = { Text("${cat.name} ($currencySymbol)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(name, totalLimit, categoryLimits.toMap()) },
+                enabled = totalLimit.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
+            ) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}

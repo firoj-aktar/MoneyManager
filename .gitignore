@@ -1,0 +1,35 @@
+# Gradle & Build outputs
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local environment & machine-specific paths
+local.properties
+
+# Android Studio / IntelliJ IDE files
+*.iml
+.idea/
+misc.xml
+deploymentTargetDropDown.xml
+render.experimental.xml
+
+# Keystores & secrets (NEVER commit these!)
+*.jks
+*.keystore
+keystore.properties
+google-services.json
+
+# Generated APKs / Bundles (upload via GitHub Releases instead)
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Logs & OS junk
+*.log
+.DS_Store
+Thumbs.db
