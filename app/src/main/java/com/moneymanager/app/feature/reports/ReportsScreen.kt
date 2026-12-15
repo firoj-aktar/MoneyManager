@@ -22,9 +22,8 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.PictureAsPdf
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DateRangePicker
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -35,8 +34,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +50,8 @@ import com.moneymanager.app.core.common.DateTimeUtils
 import com.moneymanager.app.core.common.MoneyFormatter
 import com.moneymanager.app.core.designsystem.AppColors
 import com.moneymanager.app.core.designsystem.AppIcons
+import com.moneymanager.app.core.designsystem.BankLogoBadge
+import com.moneymanager.app.core.designsystem.ColorfulDateRangePickerDialog
 import com.moneymanager.app.core.designsystem.DonutChart
 import com.moneymanager.app.core.designsystem.DonutSlice
 import com.moneymanager.app.core.designsystem.EmptyStateView
@@ -68,7 +67,6 @@ import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneOffset
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReportsScreen(
     state: ReportsUiState,
@@ -79,7 +77,8 @@ fun ReportsScreen(
     onNextYear: () -> Unit,
     onCategoryTypeToggle: (TransactionType) -> Unit,
     onUpdateCustomFilter: ((CustomReportFilter) -> CustomReportFilter) -> Unit,
-    onViewAccountTransactions: (String) -> Unit
+    onViewAccountTransactions: (String) -> Unit,
+    onToggleVisibility: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -170,10 +169,6 @@ fun ReportsScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item {
-                Text("Reports & Analytics", style = MaterialTheme.typography.headlineSmall)
-            }
-
             // Export Actions
             item {
                 Row(
@@ -195,6 +190,13 @@ fun ReportsScreen(
                         Icon(Icons.Rounded.PictureAsPdf, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
                         Text("Export PDF")
+                    }
+                    IconButton(onClick = onToggleVisibility) {
+                        Icon(
+                            imageVector = if (state.isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            contentDescription = if (state.isHidden) "Show report amounts" else "Hide report amounts",
+                            tint = AppColors.Teal
+                        )
                     }
                 }
             }
@@ -231,7 +233,7 @@ fun ReportsScreen(
                         )
                     }
                     item {
-                        SummaryGridCard(state.monthlySummary, currency)
+                        SummaryGridCard(state.monthlySummary, currency, state.isHidden)
                     }
                     item {
                         PremiumCard {
@@ -249,7 +251,7 @@ fun ReportsScreen(
                                                 DonutSlice(it.categoryName, it.totalMinorUnits, Color(it.color), "${it.percentage.toPlainString()}%")
                                             },
                                             centerTitle = "Spent",
-                                            centerValue = MoneyFormatter.formatCompact(state.monthlySummary.expenseMinorUnits, currency),
+                                            centerValue = if (state.isHidden) "••••" else MoneyFormatter.formatCompact(state.monthlySummary.expenseMinorUnits, currency),
                                             diameter = 136.dp
                                         )
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -280,12 +282,12 @@ fun ReportsScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text("Annual Summary (${state.yearlyReport.year})", style = MaterialTheme.typography.titleMedium)
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    LabeledMetric("Income", MoneyFormatter.format(state.yearlyReport.totalIncomeMinorUnits, currency), AppColors.Income)
-                                    LabeledMetric("Expense", MoneyFormatter.format(state.yearlyReport.totalExpenseMinorUnits, currency), AppColors.Expense)
+                                    LabeledMetric("Income", MoneyFormatter.format(state.yearlyReport.totalIncomeMinorUnits, currency, maskBalance = state.isHidden), AppColors.Income)
+                                    LabeledMetric("Expense", MoneyFormatter.format(state.yearlyReport.totalExpenseMinorUnits, currency, maskBalance = state.isHidden), AppColors.Expense)
                                 }
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    LabeledMetric("Savings", MoneyFormatter.format(state.yearlyReport.totalSavingsMinorUnits, currency, showSign = true), AppColors.Savings)
-                                    LabeledMetric("Savings Rate", "${state.yearlyReport.savingsRatePercent.toPlainString()}%", AppColors.Teal)
+                                    LabeledMetric("Savings", MoneyFormatter.format(state.yearlyReport.totalSavingsMinorUnits, currency, showSign = true, maskBalance = state.isHidden), AppColors.Savings)
+                                    LabeledMetric("Savings Rate", if (state.isHidden) "••%" else "${state.yearlyReport.savingsRatePercent.toPlainString()}%", AppColors.Teal)
                                 }
                             }
                         }
@@ -306,10 +308,10 @@ fun ReportsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(m.monthLabel, style = MaterialTheme.typography.titleSmall, modifier = Modifier.width(44.dp))
-                                Text("+${MoneyFormatter.formatCompact(m.incomeMinorUnits, currency)}", style = MaterialTheme.typography.bodySmall.tabular(), color = AppColors.Income)
-                                Text("-${MoneyFormatter.formatCompact(m.expenseMinorUnits, currency)}", style = MaterialTheme.typography.bodySmall.tabular(), color = AppColors.Expense)
+                                Text(if (state.isHidden) "••••" else "+${MoneyFormatter.formatCompact(m.incomeMinorUnits, currency)}", style = MaterialTheme.typography.bodySmall.tabular(), color = AppColors.Income)
+                                Text(if (state.isHidden) "••••" else "-${MoneyFormatter.formatCompact(m.expenseMinorUnits, currency)}", style = MaterialTheme.typography.bodySmall.tabular(), color = AppColors.Expense)
                                 Text(
-                                    MoneyFormatter.formatCompact(m.savingsMinorUnits, currency),
+                                    if (state.isHidden) "••••" else MoneyFormatter.formatCompact(m.savingsMinorUnits, currency),
                                     style = MaterialTheme.typography.titleSmall.tabular(),
                                     color = if (m.savingsMinorUnits >= 0L) AppColors.Savings else AppColors.Expense
                                 )
@@ -349,7 +351,7 @@ fun ReportsScreen(
                                         Text(item.categoryName, style = MaterialTheme.typography.titleSmall)
                                         Text("${item.transactionCount} txn(s) · ${item.percentage.toPlainString()}%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    Text(MoneyFormatter.format(item.totalMinorUnits, currency), style = MaterialTheme.typography.titleSmall.tabular())
+                                    Text(MoneyFormatter.format(item.totalMinorUnits, currency, maskBalance = state.isHidden), style = MaterialTheme.typography.titleSmall.tabular())
                                 }
                             }
                         }
@@ -363,17 +365,32 @@ fun ReportsScreen(
                         items(state.accountRows, key = { it.account.accountId }) { row ->
                             PremiumCard(onClick = { onViewAccountTransactions(row.account.accountId) }) {
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text(row.account.accountName, style = MaterialTheme.typography.titleMedium)
-                                        Text(MoneyFormatter.format(row.computedBalanceMinorUnits, currency), style = MaterialTheme.typography.titleMedium.tabular())
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            BankLogoBadge(
+                                                bankCode = row.account.bankCode,
+                                                accountName = row.account.accountName,
+                                                accountType = row.account.accountType,
+                                                fallbackColor = row.account.accountColor,
+                                                cashIconKey = row.account.accountIcon,
+                                                size = 34.dp
+                                            )
+                                            Spacer(Modifier.width(10.dp))
+                                            Text(row.account.accountName, style = MaterialTheme.typography.titleMedium)
+                                        }
+                                        Text(MoneyFormatter.format(row.computedBalanceMinorUnits, currency, maskBalance = state.isHidden), style = MaterialTheme.typography.titleMedium.tabular())
                                     }
                                     Text(
-                                        "Income: ${MoneyFormatter.format(row.totalIncomeMinorUnits, currency)}  ·  Expense: ${MoneyFormatter.format(row.totalExpenseMinorUnits, currency)}",
+                                        "Income: ${MoneyFormatter.format(row.totalIncomeMinorUnits, currency, maskBalance = state.isHidden)}  ·  Expense: ${MoneyFormatter.format(row.totalExpenseMinorUnits, currency, maskBalance = state.isHidden)}",
                                         style = MaterialTheme.typography.bodySmall.tabular(),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        "Transfers In: ${MoneyFormatter.format(row.incomingTransferMinorUnits, currency)}  ·  Out: ${MoneyFormatter.format(row.outgoingTransferMinorUnits, currency)}",
+                                        "Transfers In: ${MoneyFormatter.format(row.incomingTransferMinorUnits, currency, maskBalance = state.isHidden)}  ·  Out: ${MoneyFormatter.format(row.outgoingTransferMinorUnits, currency, maskBalance = state.isHidden)}",
                                         style = MaterialTheme.typography.labelSmall.tabular(),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -402,9 +419,9 @@ fun ReportsScreen(
                                         Text("${row.transactionCount} txn(s) · ${row.expenseSharePercent.toPlainString()}% of expenses", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     Column(horizontalAlignment = Alignment.End) {
-                                        Text("Exp: ${MoneyFormatter.format(row.expenseMinorUnits, currency)}", style = MaterialTheme.typography.bodySmall.tabular(), color = AppColors.Expense)
+                                        Text("Exp: ${MoneyFormatter.format(row.expenseMinorUnits, currency, maskBalance = state.isHidden)}", style = MaterialTheme.typography.bodySmall.tabular(), color = AppColors.Expense)
                                         if (row.incomeMinorUnits > 0L) {
-                                            Text("Inc: ${MoneyFormatter.format(row.incomeMinorUnits, currency)}", style = MaterialTheme.typography.labelSmall.tabular(), color = AppColors.Income)
+                                            Text("Inc: ${MoneyFormatter.format(row.incomeMinorUnits, currency, maskBalance = state.isHidden)}", style = MaterialTheme.typography.labelSmall.tabular(), color = AppColors.Income)
                                         }
                                     }
                                 }
@@ -455,6 +472,16 @@ fun ReportsScreen(
                                         FilterChip(
                                             selected = state.customFilter.accountId == a.accountId,
                                             onClick = { onUpdateCustomFilter { it.copy(accountId = a.accountId) } },
+                                            leadingIcon = {
+                                                BankLogoBadge(
+                                                    bankCode = a.bankCode,
+                                                    accountName = a.accountName,
+                                                    accountType = a.accountType,
+                                                    fallbackColor = a.accountColor,
+                                                    cashIconKey = a.accountIcon,
+                                                    size = 18.dp
+                                                )
+                                            },
                                             label = { Text(a.accountName) }
                                         )
                                     }
@@ -479,7 +506,7 @@ fun ReportsScreen(
                             }
                         }
                     }
-                    item { SummaryGridCard(state.customSummary, currency) }
+                    item { SummaryGridCard(state.customSummary, currency, state.isHidden) }
                     item {
                         Text("${state.customTransactions.size} matching transaction(s)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -489,23 +516,17 @@ fun ReportsScreen(
     }
 
     if (showCustomRangePicker) {
-        val picker = rememberDateRangePickerState()
-        DatePickerDialog(
-            onDismissRequest = { showCustomRangePicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    val s = picker.selectedStartDateMillis?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
-                    val e = picker.selectedEndDateMillis?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
-                    if (s != null && e != null) {
-                        onUpdateCustomFilter { it.copy(startDate = s, endDate = e) }
-                    }
-                    showCustomRangePicker = false
-                }) { Text("Apply") }
-            },
-            dismissButton = { TextButton(onClick = { showCustomRangePicker = false }) { Text("Cancel") } }
-        ) {
-            DateRangePicker(state = picker, modifier = Modifier.weight(1f))
-        }
+        ColorfulDateRangePickerDialog(
+            title = "Custom Report Date Range",
+            initialStart = state.customFilter.startDate,
+            initialEnd = state.customFilter.endDate,
+            dateFormat = dateFormat,
+            onDismiss = { showCustomRangePicker = false },
+            onRangeSelected = { s, e ->
+                onUpdateCustomFilter { it.copy(startDate = s, endDate = e) }
+                showCustomRangePicker = false
+            }
+        )
     }
 }
 
@@ -531,17 +552,18 @@ private fun PeriodSwitcher(label: String, onPrev: () -> Unit, onNext: () -> Unit
 @Composable
 private fun SummaryGridCard(
     summary: com.moneymanager.app.core.domain.PeriodSummary,
-    currency: com.moneymanager.app.core.model.CurrencyCode
+    currency: com.moneymanager.app.core.model.CurrencyCode,
+    isHidden: Boolean = false
 ) {
     PremiumCard {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                LabeledMetric("Total Income", MoneyFormatter.format(summary.incomeMinorUnits, currency), AppColors.Income)
-                LabeledMetric("Total Expense", MoneyFormatter.format(summary.expenseMinorUnits, currency), AppColors.Expense)
+                LabeledMetric("Total Income", MoneyFormatter.format(summary.incomeMinorUnits, currency, maskBalance = isHidden), AppColors.Income)
+                LabeledMetric("Total Expense", MoneyFormatter.format(summary.expenseMinorUnits, currency, maskBalance = isHidden), AppColors.Expense)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                LabeledMetric("Net Cash Flow", MoneyFormatter.format(summary.savingsMinorUnits, currency, showSign = true), AppColors.Savings)
-                LabeledMetric("Savings Rate", "${summary.savingsRatePercent.toPlainString()}%", AppColors.Teal)
+                LabeledMetric("Net Cash Flow", MoneyFormatter.format(summary.savingsMinorUnits, currency, showSign = true, maskBalance = isHidden), AppColors.Savings)
+                LabeledMetric("Savings Rate", if (isHidden) "••%" else "${summary.savingsRatePercent.toPlainString()}%", AppColors.Teal)
             }
         }
     }

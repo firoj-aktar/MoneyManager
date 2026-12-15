@@ -13,8 +13,16 @@ enum class TransactionType(val label: String) {
 enum class AccountType(val label: String) {
     CASH("Cash"),
     BANK("Bank Account"),
-    SAVINGS("Savings Account"),
-    WALLET("Wallet"),
+    SALARY("Salary"),
+    SAVINGS("Savings"),
+    CURRENT("Current"),
+    BUSINESS("Business"),
+    JOINT("Joint Account"),
+    FIXED_DEPOSIT("Fixed Deposit"),
+    RECURRING_DEPOSIT("Recurring Deposit"),
+    NRE_NRO("NRE / NRO"),
+    CREDIT_CARD("Credit Card"),
+    WALLET("Wallet / UPI"),
     OTHER("Other")
 }
 
@@ -33,6 +41,16 @@ enum class ThemeMode(val label: String) {
     SYSTEM("System Default"),
     LIGHT("Light"),
     DARK("Dark")
+}
+
+@Serializable
+enum class AppLanguage(val code: String, val nativeLabel: String, val englishLabel: String) {
+    ENGLISH("en", "English", "English"),
+    HINDI("hi", "हिन्दी", "Hindi"),
+    BENGALI("bn", "বাংলা", "Bengali");
+
+    val displayLabel: String
+        get() = if (this == ENGLISH) nativeLabel else "$nativeLabel ($englishLabel)"
 }
 
 @Serializable
@@ -94,4 +112,26 @@ enum class BudgetAlertLevel {
     WARNING_75,
     ALERT_90,
     EXCEEDED
+}
+
+@Serializable
+enum class FriendLoanType(val label: String, val shortLabel: String) {
+    LENT("Lent (You Gave)", "Lent"),
+    BORROWED("Borrowed (You Took)", "Borrowed")
+}
+
+@Serializable
+enum class FriendLoanStatus(val label: String) {
+    ACTIVE("Active"),
+    PARTIAL("Partial"),
+    SETTLED("Settled")
+}
+
+@Serializable
+enum class SmsDeliveryStatus(val label: String) {
+    NOT_SENT("Not Sent"),
+    SCHEDULED("Scheduled"),
+    SENT("Sent"),
+    FAILED("Failed"),
+    PERMISSION_REQUIRED("Permission Needed")
 }

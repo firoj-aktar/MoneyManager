@@ -1,0 +1,714 @@
+package com.moneymanager.app.feature.friends
+
+import android.Manifest
+import android.content.Intent
+import android.provider.ContactsContract
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Contacts
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Sms
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.moneymanager.app.core.common.DateTimeUtils
+import com.moneymanager.app.core.common.MoneyFormatter
+import com.moneymanager.app.core.designsystem.AppColors
+import com.moneymanager.app.core.designsystem.AppSearchField
+import com.moneymanager.app.core.designsystem.BankLogoBadge
+import com.moneymanager.app.core.designsystem.CompactInteractiveDialog
+import com.moneymanager.app.core.designsystem.ConfirmDialog
+import com.moneymanager.app.core.designsystem.EmptyStateView
+import com.moneymanager.app.core.designsystem.PremiumCard
+import com.moneymanager.app.core.designsystem.StatusPill
+import com.moneymanager.app.core.designsystem.tabular
+import com.moneymanager.app.core.device.AndroidSmsSender
+import com.moneymanager.app.core.device.ContactEntry
+import com.moneymanager.app.core.device.ContactsReader
+import com.moneymanager.app.core.domain.FriendLoanSmsFormatter
+import com.moneymanager.app.core.model.Account
+import com.moneymanager.app.core.model.CurrencyCode
+import com.moneymanager.app.core.model.DateFormatPreference
+import com.moneymanager.app.core.model.FriendLoan
+import com.moneymanager.app.core.model.FriendLoanStatus
+import com.moneymanager.app.core.model.FriendLoanType
+import com.moneymanager.app.core.model.SmsDeliveryStatus
+import kotlinx.coroutines.launch
+
+@Composable
+fun FriendsScreen(
+    state: FriendsUiState,
+    onSetFilter: (FriendLoanFilter) -> Unit,
+    onSearchChange: (String) -> Unit,
+    onTogglePrivacy: () -> Unit,
+    onToggleLentVisibility: () -> Unit = {},
+    onToggleBorrowedVisibility: () -> Unit = {},
+    onToggleLoanVisibility: (String) -> Unit = {},
+    onLoadContacts: (String) -> Unit,
+    onSaveLoan: (FriendLoanFormInput) -> Unit,
+    onAddPayment: (loanId: String, amountInput: String, accountId: String, date: String, note: String) -> Unit,
+    onDeleteLoan: (String) -> Unit,
+    onSendSmsNow: (FriendLoan) -> Unit,
+    onPostFeedback: (String) -> Unit,
+    onConsumeFeedback: () -> Unit,
+    onDismissSmsFallback: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    var showEditor by remember { mutableStateOf(false) }
+    var editingLoan by remember { mutableStateOf<FriendLoan?>(null) }
+    var paymentTarget by remember { mutableStateOf<FriendLoan?>(null) }
+    var deleteTarget by remember { mutableStateOf<FriendLoan?>(null) }
+    var showContactSearch by remember { mutableStateOf(false) }
+    var pickedContact by remember { mutableStateOf<ContactEntry?>(null) }
+    var pendingSmsLoan by remember { mutableStateOf<FriendLoan?>(null) }
+    var hasSmsPermission by remember { mutableStateOf(AndroidSmsSender.hasSendSmsPermission(context)) }
+
+    val smsPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasSmsPermission = granted
+        val pending = pendingSmsLoan
+        pendingSmsLoan = null
+        if (granted) {
+            if (pending != null) {
+                onSendSmsNow(pending)
+            } else {
+                onPostFeedback("SIM SMS permission granted.")
+            }
+        } else {
+            onPostFeedback("SMS permission denied. You can still send via your SMS app.")
+        }
+    }
+
+    val contactsPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            onLoadContacts("")
+            showContactSearch = true
+        } else {
+            onPostFeedback("Contacts permission denied. Use Phone Picker or type manually.")
+        }
+    }
+
+    val systemPhonePickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.data ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            val entry = ContactsReader.readContactFromPhoneUri(context, uri)
+            if (entry != null) {
+                pickedContact = entry
+            } else {
+                onPostFeedback("Could not read phone number from selected contact.")
+            }
+        }
+    }
+
+    LaunchedEffect(state.feedbackMessage) {
+        state.feedbackMessage?.let {
+            snackbarHostState.showSnackbar(it)
+            onConsumeFeedback()
+        }
+    }
+
+    val currency = state.settings.currency
+    val dateFormat = state.settings.dateFormat
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = {
+                    editingLoan = null
+                    showEditor = true
+                },
+                containerColor = AppColors.Teal,
+                contentColor = Color.White
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = "Add lent or borrow entry")
+            }
+        }
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .padding(padding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Summary Hero Card
+            item {
+                PremiumCard(containerColor = AppColors.DeepNavy) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Lent & Borrow · Net Position",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color(0xFFCBD8E8)
+                            )
+                            IconButton(onClick = onTogglePrivacy, modifier = Modifier.size(30.dp)) {
+                                Icon(
+                                    imageVector = if (state.balanceMasked) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = "Toggle visibility",
+                                    tint = Color.White
+                                )
+                            }
+                        }
+                        val net = state.summary.netPositionMinorUnits
+                        Text(
+                            text = MoneyFormatter.format(net, currency, maskBalance = state.balanceMasked),
+                            style = MaterialTheme.typography.headlineMedium.tabular(),
+                            color = if (net >= 0L) AppColors.TealLight else Color(0xFFFCA5A5)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                color = Color.White.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("To Receive (Lent)", style = MaterialTheme.typography.labelSmall, color = Color(0xFFCBD8E8))
+                                        IconButton(onClick = onToggleLentVisibility, modifier = Modifier.size(22.dp)) {
+                                            Icon(
+                                                imageVector = if (state.lentMasked) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                contentDescription = "Toggle lent total",
+                                                tint = Color(0xFFCBD8E8),
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        MoneyFormatter.format(state.summary.toReceiveMinorUnits, currency, maskBalance = state.lentMasked),
+                                        style = MaterialTheme.typography.titleSmall.tabular(),
+                                        color = Color(0xFF86EFAC),
+                                        maxLines = 1
+                                    )
+                                    Text("${state.summary.activeLentCount} active", style = MaterialTheme.typography.labelSmall, color = Color(0xFFCBD8E8))
+                                }
+                            }
+                            Surface(
+                                color = Color.White.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("To Pay (Borrowed)", style = MaterialTheme.typography.labelSmall, color = Color(0xFFCBD8E8))
+                                        IconButton(onClick = onToggleBorrowedVisibility, modifier = Modifier.size(22.dp)) {
+                                            Icon(
+                                                imageVector = if (state.borrowedMasked) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                contentDescription = "Toggle borrowed total",
+                                                tint = Color(0xFFCBD8E8),
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        MoneyFormatter.format(state.summary.toPayMinorUnits, currency, maskBalance = state.borrowedMasked),
+                                        style = MaterialTheme.typography.titleSmall.tabular(),
+                                        color = Color(0xFFFCA5A5),
+                                        maxLines = 1
+                                    )
+                                    Text("${state.summary.activeBorrowedCount} active", style = MaterialTheme.typography.labelSmall, color = Color(0xFFCBD8E8))
+                                }
+                            }
+                        }
+                        if (state.summary.overdueCount > 0) {
+                            StatusPill(
+                                label = "${state.summary.overdueCount} overdue reminder(s)",
+                                color = AppColors.Warning
+                            )
+                        }
+                    }
+                }
+            }
+
+            // SMS Permission banner when not granted yet
+            if (!hasSmsPermission) {
+                item {
+                    PremiumCard(
+                        containerColor = AppColors.Warning.copy(alpha = 0.12f),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.Sms, contentDescription = null, tint = AppColors.Warning, modifier = Modifier.size(20.dp))
+                            Text(
+                                "Allow SIM SMS permission to send automatic reminders & instant SMS directly.",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                onClick = { smsPermissionLauncher.launch(Manifest.permission.SEND_SMS) },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                modifier = Modifier.height(32.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = AppColors.Warning)
+                            ) {
+                                Text("Allow", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Compact Search box (search icon on right side) + Filter chips
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppSearchField(
+                        value = state.searchQuery,
+                        onValueChange = onSearchChange,
+                        placeholderText = "Search person name, number or note..."
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FriendLoanFilter.entries.forEach { f ->
+                            FilterChip(
+                                selected = state.filter == f,
+                                onClick = { onSetFilter(f) },
+                                label = { Text(f.label) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (state.filteredLoans.isEmpty()) {
+                item {
+                    PremiumCard {
+                        EmptyStateView(
+                            title = if (state.loans.isEmpty()) "No Lent or Borrow Records" else "No Matching Records",
+                            subtitle = "Track money lent to or borrowed from any person (friend, family, colleague, shop...), link a bank/cash account, pick from Contacts or type manually, and send automatic or manual SIM SMS reminders.",
+                            actionLabel = "Add Lent / Borrow",
+                            onAction = {
+                                editingLoan = null
+                                showEditor = true
+                            }
+                        )
+                    }
+                }
+            } else {
+                items(state.filteredLoans, key = { it.loanId }) { loan ->
+                    FriendLoanCard(
+                        loan = loan,
+                        account = state.accountsById[loan.accountId],
+                        currency = currency,
+                        dateFormat = dateFormat,
+                        isMasked = loan.isAmountHidden,
+                        isSendingSms = state.sendingLoanId == loan.loanId,
+                        onToggleMask = { onToggleLoanVisibility(loan.loanId) },
+                        onSendSms = {
+                            if (FriendLoanSmsFormatter.isValidPhoneNumber(loan.phoneNumber)) {
+                                if (AndroidSmsSender.hasSendSmsPermission(context)) {
+                                    onSendSmsNow(loan)
+                                } else {
+                                    pendingSmsLoan = loan
+                                    smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+                                }
+                            } else {
+                                onPostFeedback("Add a valid phone number first to send SMS.")
+                            }
+                        },
+                        onRepay = { paymentTarget = loan },
+                        onEdit = {
+                            editingLoan = loan
+                            showEditor = true
+                        },
+                        onDelete = { deleteTarget = loan }
+                    )
+                }
+            }
+
+            item { Spacer(Modifier.height(72.dp)) }
+        }
+    }
+
+    if (showEditor) {
+        AddEditFriendLoanDialog(
+            existing = editingLoan,
+            activeAccounts = state.activeAccounts,
+            currency = currency,
+            dateFormat = dateFormat,
+            pickedContact = pickedContact,
+            onConsumePickedContact = { pickedContact = null },
+            hasSmsPermission = hasSmsPermission,
+            onRequestSearchContacts = {
+                if (ContactsReader.hasReadContactsPermission(context)) {
+                    onLoadContacts("")
+                    showContactSearch = true
+                } else {
+                    contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                }
+            },
+            onRequestSystemContactPicker = {
+                val intent = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
+                runCatching { systemPhonePickerLauncher.launch(intent) }
+                    .onFailure { onPostFeedback("No contacts app available on device.") }
+            },
+            onRequestSmsPermission = {
+                smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+            },
+            onDismiss = {
+                showEditor = false
+                pickedContact = null
+            },
+            onSave = { input ->
+                showEditor = false
+                onSaveLoan(input)
+            }
+        )
+    }
+
+    if (showContactSearch) {
+        ContactPickerDialog(
+            contacts = state.contacts,
+            isLoading = state.isLoadingContacts,
+            onSearchChange = onLoadContacts,
+            onSelect = { entry ->
+                pickedContact = entry
+                showContactSearch = false
+            },
+            onDismiss = { showContactSearch = false }
+        )
+    }
+
+    paymentTarget?.let { loan ->
+        FriendLoanPaymentDialog(
+            loan = loan,
+            activeAccounts = state.activeAccounts,
+            currency = currency,
+            dateFormat = dateFormat,
+            onDismiss = { paymentTarget = null },
+            onConfirm = { amount, accId, date, note ->
+                paymentTarget = null
+                onAddPayment(loan.loanId, amount, accId, date, note)
+            }
+        )
+    }
+
+    deleteTarget?.let { loan ->
+        ConfirmDialog(
+            title = "Delete '${loan.friendName}'?",
+            message = "This removes the ${loan.loanType.shortLabel.lowercase()} record and reverts the linked bank/cash balance adjustment.",
+            confirmText = "Delete",
+            isDestructive = true,
+            onConfirm = {
+                deleteTarget = null
+                onDeleteLoan(loan.loanId)
+            },
+            onDismiss = { deleteTarget = null }
+        )
+    }
+
+    state.smsFallbackRequest?.let { req ->
+        CompactInteractiveDialog(
+            title = "Open SMS App?",
+            onDismiss = onDismissSmsFallback,
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val intent = AndroidSmsSender.buildSmsAppFallbackIntent(req.phoneNumber, req.message)
+                        runCatching { context.startActivity(intent) }
+                            .onFailure { onPostFeedback("No SMS app available on this device.") }
+                        onDismissSmsFallback()
+                    },
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                    modifier = Modifier.height(36.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
+                ) { Text("Open SMS App", style = MaterialTheme.typography.labelMedium) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onDismissSmsFallback,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.height(36.dp)
+                ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
+            }
+        ) {
+            Text(
+                "Direct SIM SMS permission was not granted. You can open your phone's SMS app with the message pre-filled for ${req.friendName} (${req.phoneNumber}).",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+    }
+}
+
+@Composable
+private fun FriendLoanCard(
+    loan: FriendLoan,
+    account: Account?,
+    currency: CurrencyCode,
+    dateFormat: DateFormatPreference,
+    isMasked: Boolean,
+    isSendingSms: Boolean,
+    onToggleMask: () -> Unit = {},
+    onSendSms: () -> Unit,
+    onRepay: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val status = FriendLoanSmsFormatter.statusOf(loan)
+    val paid = FriendLoanSmsFormatter.paidAmountMinorUnits(loan)
+    val remaining = FriendLoanSmsFormatter.remainingAmountMinorUnits(loan)
+    val typeColor = if (loan.loanType == FriendLoanType.LENT) AppColors.Expense else AppColors.Income
+    val daysLeft = FriendLoanSmsFormatter.daysUntilReminder(loan.reminderDate)
+
+    PremiumCard(contentPadding = PaddingValues(14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (account != null) {
+                    BankLogoBadge(
+                        bankCode = account.bankCode,
+                        accountName = account.accountName,
+                        accountType = account.accountType,
+                        fallbackColor = account.accountColor,
+                        cashIconKey = account.accountIcon,
+                        size = 40.dp
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .background(typeColor.copy(alpha = 0.14f), RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.Payments, contentDescription = null, tint = typeColor)
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = loan.friendName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        StatusPill(
+                            label = if (status == FriendLoanStatus.SETTLED) "Settled" else loan.loanType.shortLabel,
+                            color = if (status == FriendLoanStatus.SETTLED) AppColors.Teal else typeColor
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (loan.isFromContacts) {
+                            Icon(Icons.Rounded.Contacts, contentDescription = null, modifier = Modifier.size(12.dp), tint = AppColors.Teal)
+                        }
+                        Text(
+                            text = loan.phoneNumber.ifBlank { "No phone number" },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (account != null) {
+                            BankLogoBadge(
+                                bankCode = account.bankCode,
+                                accountName = account.accountName,
+                                accountType = account.accountType,
+                                fallbackColor = account.accountColor,
+                                cashIconKey = account.accountIcon,
+                                size = 14.dp
+                            )
+                        }
+                        Text(
+                            text = "${account?.accountName ?: "Account"} · ${DateTimeUtils.formatDate(loan.loanDate, dateFormat)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = MoneyFormatter.format(remaining, currency, maskBalance = isMasked),
+                            style = MaterialTheme.typography.titleMedium.tabular(),
+                            color = if (status == FriendLoanStatus.SETTLED) AppColors.Teal else typeColor
+                        )
+                        if (paid > 0L) {
+                            Text(
+                                text = "of ${MoneyFormatter.format(loan.amountMinorUnits, currency, maskBalance = isMasked)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    IconButton(onClick = onToggleMask, modifier = Modifier.size(28.dp)) {
+                        Icon(
+                            imageVector = if (isMasked) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            contentDescription = "Toggle loan amount visibility",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+
+            if (!loan.notes.isNullOrBlank()) {
+                Text(loan.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
+            // Reminder & SMS Status Pills
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (loan.autoSmsEnabled && !loan.isSettled && loan.reminderDate != null) {
+                    val label = when {
+                        daysLeft == null -> "Auto-SMS: ${DateTimeUtils.formatDate(loan.reminderDate, dateFormat)}"
+                        daysLeft < 0L -> "Overdue ${-daysLeft}d · Auto-SMS"
+                        daysLeft == 0L -> "Due Today · Auto-SMS"
+                        else -> "Auto-SMS in ${daysLeft}d (${DateTimeUtils.formatDate(loan.reminderDate, dateFormat)})"
+                    }
+                    val color = if (daysLeft != null && daysLeft <= 0L) AppColors.Warning else AppColors.Teal
+                    StatusPill(label = label, color = color)
+                }
+                when (loan.smsStatus) {
+                    SmsDeliveryStatus.SENT -> StatusPill(
+                        label = "SMS Sent${loan.lastSmsSentAt?.let { " · ${DateTimeUtils.formatDateTime(it, dateFormat)}" }.orEmpty()}",
+                        color = AppColors.Income
+                    )
+                    SmsDeliveryStatus.FAILED -> StatusPill(label = "SMS Failed", color = AppColors.Expense)
+                    SmsDeliveryStatus.PERMISSION_REQUIRED -> StatusPill(label = "Grant SMS Perm", color = AppColors.Warning)
+                    else -> Unit
+                }
+                if (status == FriendLoanStatus.PARTIAL) {
+                    StatusPill(label = "Paid ${MoneyFormatter.format(paid, currency, maskBalance = isMasked)}", color = AppColors.Savings)
+                }
+            }
+
+            // Compact Action Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = onSendSms,
+                    enabled = !isSendingSms && loan.phoneNumber.isNotBlank(),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(34.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
+                ) {
+                    if (isSendingSms) {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), color = Color.White, strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Rounded.Sms, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Send SMS", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    }
+                }
+                if (status != FriendLoanStatus.SETTLED) {
+                    OutlinedButton(
+                        onClick = onRepay,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(34.dp)
+                    ) {
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            if (loan.loanType == FriendLoanType.LENT) "Receive" else "Repay",
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1
+                        )
+                    }
+                }
+                IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Rounded.Edit, contentDescription = "Edit", modifier = Modifier.size(17.dp))
+                }
+                IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = AppColors.Expense, modifier = Modifier.size(17.dp))
+                }
+            }
+        }
+    }
+}

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.moneymanager.app.core.data.FinanceRepository
 import com.moneymanager.app.core.model.Account
 import com.moneymanager.app.core.model.ActiveUserSession
+import com.moneymanager.app.core.model.AppLanguage
 import com.moneymanager.app.core.model.AppSettings
 import com.moneymanager.app.core.model.AutoLockTimeout
 import com.moneymanager.app.core.model.Category
@@ -59,6 +60,7 @@ class SettingsViewModel @Inject constructor(
     )
 
     fun setTheme(mode: ThemeMode) = updateSetting { it.copy(themeMode = mode) }
+    fun setLanguage(language: AppLanguage) = updateSetting { it.copy(language = language) }
     fun setCurrency(code: CurrencyCode) = updateSetting { it.copy(currency = code) }
     fun setDateFormat(pref: DateFormatPreference) = updateSetting { it.copy(dateFormat = pref) }
     fun setAutoLock(timeout: AutoLockTimeout) = updateSetting { it.copy(autoLockTimeout = timeout) }
@@ -72,25 +74,63 @@ class SettingsViewModel @Inject constructor(
         }
     }
     fun setHideBalanceOnLaunch(enabled: Boolean) = updateSetting { it.copy(hideBalanceOnLaunch = enabled) }
+    fun setHideBanksByDefault(enabled: Boolean) {
+        viewModelScope.launch {
+            financeRepository.updateDefaultBankAmountsHidden(enabled)
+                .onFailure { _feedback.value = it.message ?: "Failed to update bank visibility default." }
+        }
+    }
+    fun setHideIncomeByDefault(enabled: Boolean) = updateSetting { it.copy(hideIncomeByDefault = enabled) }
+    fun setHideExpenseByDefault(enabled: Boolean) = updateSetting { it.copy(hideExpenseByDefault = enabled) }
+    fun setHideSavingsByDefault(enabled: Boolean) = updateSetting { it.copy(hideSavingsByDefault = enabled) }
+    fun setHideExpenseHistoryByDefault(enabled: Boolean) {
+        viewModelScope.launch {
+            financeRepository.updateDefaultTransactionHistoryHidden(TransactionType.EXPENSE, enabled)
+                .onFailure { _feedback.value = it.message ?: "Failed to update expense history default." }
+        }
+    }
+    fun setHideIncomeHistoryByDefault(enabled: Boolean) {
+        viewModelScope.launch {
+            financeRepository.updateDefaultTransactionHistoryHidden(TransactionType.INCOME, enabled)
+                .onFailure { _feedback.value = it.message ?: "Failed to update income history default." }
+        }
+    }
+    fun setHideTransferHistoryByDefault(enabled: Boolean) {
+        viewModelScope.launch {
+            financeRepository.updateDefaultTransactionHistoryHidden(TransactionType.TRANSFER, enabled)
+                .onFailure { _feedback.value = it.message ?: "Failed to update transfer history default." }
+        }
+    }
+    fun setHideBudgetsByDefault(enabled: Boolean) = updateSetting { it.copy(hideBudgetsByDefault = enabled) }
+    fun setHideReportsByDefault(enabled: Boolean) = updateSetting { it.copy(hideReportsByDefault = enabled) }
+    fun setHideGoalsByDefault(enabled: Boolean) = updateSetting { it.copy(hideGoalsByDefault = enabled) }
+    fun setHideRecurringByDefault(enabled: Boolean) = updateSetting { it.copy(hideRecurringByDefault = enabled) }
+    fun setHideFriendsByDefault(enabled: Boolean) {
+        viewModelScope.launch {
+            financeRepository.updateDefaultFriendsHidden(enabled)
+                .onFailure { _feedback.value = it.message ?: "Failed to update Lent & Borrow visibility default." }
+        }
+    }
+    fun setHideMessByDefault(enabled: Boolean) = updateSetting { it.copy(hideMessByDefault = enabled) }
     fun setScreenCaptureProtection(enabled: Boolean) = updateSetting { it.copy(screenCaptureProtection = enabled) }
     fun setDefaultAccount(accountId: String?) = updateSetting { it.copy(defaultAccountId = accountId) }
     fun setDefaultExpenseCategory(categoryId: String?) = updateSetting { it.copy(defaultExpenseCategoryId = categoryId) }
 
     fun setupOrChangePin(newPin: String, confirmPin: String) {
-        if (newPin.length !in 4..6 || !newPin.all { it.isDigit() }) {
-            _feedback.value = "PIN must be 4 to 6 numeric digits."
+        if (newPin.length != 4 || !newPin.all { it.isDigit() }) {
+            _feedback.value = "Quick PIN must be exactly 4 numeric digits."
             return
         }
         if (newPin != confirmPin) {
-            _feedback.value = "PIN confirmation does not match."
+            _feedback.value = "4-digit PIN confirmation does not match."
             return
         }
         viewModelScope.launch {
             val chars = newPin.toCharArray()
             try {
                 financeRepository.setupPin(chars)
-                    .onSuccess { _feedback.value = "App PIN configured securely." }
-                    .onFailure { _feedback.value = it.message ?: "Failed to save PIN." }
+                    .onSuccess { _feedback.value = "4-digit Quick PIN enabled for reopening." }
+                    .onFailure { _feedback.value = it.message ?: "Failed to save Quick PIN." }
             } finally {
                 chars.fill('\u0000')
             }
@@ -107,9 +147,9 @@ class SettingsViewModel @Inject constructor(
             }
             if (verify is PinVerifyResult.Success) {
                 financeRepository.disablePin()
-                    .onSuccess { _feedback.value = "App lock disabled." }
+                    .onSuccess { _feedback.value = "4-digit Quick PIN removed." }
             } else {
-                _feedback.value = "Incorrect current PIN."
+                _feedback.value = "Incorrect current 4-digit PIN."
             }
         }
     }

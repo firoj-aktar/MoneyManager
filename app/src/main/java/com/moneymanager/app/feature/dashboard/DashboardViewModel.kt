@@ -14,15 +14,18 @@ import com.moneymanager.app.core.model.AccountType
 import com.moneymanager.app.core.model.AppSettings
 import com.moneymanager.app.core.model.Category
 import com.moneymanager.app.core.model.PendingRecurringOccurrence
+import com.moneymanager.app.core.model.PrivacyVisibilityState
 import com.moneymanager.app.core.model.ThemeMode
 import com.moneymanager.app.core.model.TimeFilter
 import com.moneymanager.app.core.model.Transaction
 import com.moneymanager.app.core.model.TransactionType
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
@@ -48,9 +51,11 @@ data class DashboardUiState(
     val categories: List<Category> = emptyList(),
     val settings: AppSettings = AppSettings(),
     val balanceMasked: Boolean = false,
+    val visibility: PrivacyVisibilityState = PrivacyVisibilityState(),
     val hiddenAccountIds: Set<String> = emptySet(),
     val activeUserName: String = "",
-    val feedbackMessage: String? = null
+    val feedbackMessage: String? = null,
+    val loadError: String? = null
 )
 
 @HiltViewModel
@@ -62,22 +67,73 @@ class DashboardViewModel @Inject constructor(
     private val _customRange = MutableStateFlow<Pair<LocalDate?, LocalDate?>>(null to null)
     private val _feedback = MutableStateFlow<String?>(null)
 
+    private val initialSnapshot = financeRepository.snapshot.value
+
     val uiState: StateFlow<DashboardUiState> = combine(
         financeRepository.snapshot,
-        financeRepository.privacyMasked,
+        financeRepository.visibility,
         financeRepository.activeUser,
         _selectedFilter,
         _customRange,
-        _feedback
+        _feedback,
+        financeRepository.snapshotLoadError
     ) { args ->
         val snapshot = args[0] as com.moneymanager.app.core.model.FinanceSnapshot
-        val masked = args[1] as Boolean
+        val visibility = args[1] as PrivacyVisibilityState
         val activeUser = args[2] as com.moneymanager.app.core.model.ActiveUserSession?
         val filter = args[3] as TimeFilter
         @Suppress("UNCHECKED_CAST")
         val customRange = args[4] as Pair<LocalDate?, LocalDate?>
         val feedback = args[5] as String?
+        val loadError = args[6] as String?
 
+        buildDashboardUiState(
+            snapshot = snapshot,
+            visibility = visibility,
+            activeUser = activeUser,
+            filter = filter,
+            customRange = customRange,
+            feedback = feedback,
+            loadError = loadError
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = if (initialSnapshot.isLoaded) {
+            buildDashboardUiState(
+                snapshot = initialSnapshot,
+                visibility = financeRepository.visibility.value,
+                activeUser = financeRepository.activeUser.value,
+                filter = _selectedFilter.value,
+                customRange = _customRange.value,
+                feedback = _feedback.value,
+                loadError = financeRepository.snapshotLoadError.value
+            )
+        } else {
+            DashboardUiState(loadError = financeRepository.snapshotLoadError.value)
+        }
+    )
+
+    private fun buildDashboardUiState(
+        snapshot: com.moneymanager.app.core.model.FinanceSnapshot,
+        visibility: PrivacyVisibilityState,
+        activeUser: com.moneymanager.app.core.model.ActiveUserSession?,
+        filter: TimeFilter,
+        customRange: Pair<LocalDate?, LocalDate?>,
+        feedback: String?,
+        loadError: String?
+    ): DashboardUiState {
+        if (!snapshot.isLoaded) {
+            return DashboardUiState(
+                isLoaded = false,
+                activeFilter = filter,
+                settings = snapshot.settings,
+                visibility = visibility,
+                activeUserName = activeUser?.displayName.orEmpty(),
+                feedbackMessage = feedback,
+                loadError = loadError
+            )
+        }
         val (startDate, endDate) = FinancialCalculator.calculateDateRange(
             filter = filter,
             today = LocalDate.now(),
@@ -102,19 +158,18 @@ class DashboardViewModel @Inject constructor(
             type = TransactionType.EXPENSE
         )
         val activeAccounts = snapshot.accounts.filter { it.isActive }
-        val totalBalance = FinancialCalculator.calculateTotalActiveBalance(
-            snapshot.accounts,
-            snapshot.transactions
-        )
         val banksTotal = activeAccounts
             .filter { it.accountType != AccountType.CASH }
             .fold(0L) { acc, a -> FinancialCalculator.safeAdd(acc, a.currentBalanceMinorUnits) }
         val cashTotal = activeAccounts
             .filter { it.accountType == AccountType.CASH }
             .fold(0L) { acc, a -> FinancialCalculator.safeAdd(acc, a.currentBalanceMinorUnits) }
+        // activeAccounts is strictly partitioned into CASH and non-CASH, and currentBalanceMinorUnits
+        // is already freshly recomputed by loadSnapshotLocked (including friendLoans).
+        val totalBalance = FinancialCalculator.safeAdd(banksTotal, cashTotal)
 
-        DashboardUiState(
-            isLoaded = snapshot.isLoaded,
+        return DashboardUiState(
+            isLoaded = true,
             totalActiveBalanceMinorUnits = totalBalance,
             totalBanksBalanceMinorUnits = banksTotal,
             totalCashBalanceMinorUnits = cashTotal,
@@ -130,16 +185,26 @@ class DashboardViewModel @Inject constructor(
             accounts = snapshot.accounts,
             categories = snapshot.categories,
             settings = snapshot.settings,
-            balanceMasked = masked,
+            balanceMasked = visibility.totalBalanceHidden,
+            visibility = visibility,
             hiddenAccountIds = snapshot.settings.hiddenAccountIds.toSet(),
             activeUserName = activeUser?.displayName.orEmpty(),
-            feedbackMessage = feedback
+            feedbackMessage = feedback,
+            loadError = loadError
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = DashboardUiState()
-    )
+    }
+
+    fun ensureLoaded() {
+        viewModelScope.launch {
+            financeRepository.ensureSnapshotLoaded()
+        }
+    }
+
+    fun retryLoad() {
+        viewModelScope.launch {
+            financeRepository.reloadAll()
+        }
+    }
 
     fun selectFilter(filter: TimeFilter) {
         _selectedFilter.value = filter
@@ -152,6 +217,24 @@ class DashboardViewModel @Inject constructor(
 
     fun togglePrivacyMask() {
         financeRepository.togglePrivacyMask()
+    }
+
+    fun toggleBanksSubtotalVisibility() = financeRepository.toggleBanksSubtotalVisibility()
+    fun toggleCashSubtotalVisibility() = financeRepository.toggleCashSubtotalVisibility()
+    fun toggleIncomeSummaryVisibility() = financeRepository.toggleIncomeSummaryVisibility()
+    fun toggleExpenseSummaryVisibility() = financeRepository.toggleExpenseSummaryVisibility()
+    fun toggleSavingsSummaryVisibility() = financeRepository.toggleSavingsSummaryVisibility()
+
+    fun toggleTransactionVisibility(txId: String) {
+        viewModelScope.launch {
+            financeRepository.toggleTransactionAmountVisibility(txId)
+        }
+    }
+
+    fun setAllTransactionsVisibility(hidden: Boolean) {
+        viewModelScope.launch {
+            financeRepository.setAllTransactionsVisibility(type = null, hidden = hidden)
+        }
     }
 
     fun toggleAccountVisibility(accountId: String) {
@@ -226,6 +309,25 @@ class DashboardViewModel @Inject constructor(
             financeRepository.addManualAmountToAccount(accountId, minor, note)
                 .onSuccess { _feedback.value = "Amount added & timestamp saved." }
                 .onFailure { _feedback.value = it.message ?: "Failed to add amount." }
+        }
+    }
+
+    fun linkedRecordCount(accountId: String): Int =
+        financeRepository.countLinkedRecordsForAccount(accountId)
+
+    fun resetAddedMoney(accountId: String) {
+        viewModelScope.launch {
+            financeRepository.resetAccountOpeningBalance(accountId)
+                .onSuccess { _feedback.value = "Added money reset to 0." }
+                .onFailure { _feedback.value = it.message ?: "Failed to reset added money." }
+        }
+    }
+
+    fun deleteAccount(accountId: String) {
+        viewModelScope.launch {
+            financeRepository.deleteAccount(accountId)
+                .onSuccess { _feedback.value = "Account deleted permanently." }
+                .onFailure { _feedback.value = it.message ?: "Could not delete account." }
         }
     }
 

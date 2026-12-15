@@ -1,6 +1,8 @@
 package com.moneymanager.app.feature.accounts
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,18 +16,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,8 +34,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,19 +49,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.moneymanager.app.core.common.DateTimeUtils
 import com.moneymanager.app.core.common.MoneyFormatter
+import com.moneymanager.app.core.designsystem.AccountTypeHighlightBadge
 import com.moneymanager.app.core.designsystem.AddEditBankOrCashDialog
 import com.moneymanager.app.core.designsystem.AppColors
 import com.moneymanager.app.core.designsystem.BankAccountFormInput
 import com.moneymanager.app.core.designsystem.BankLogoBadge
+import com.moneymanager.app.core.designsystem.CompactInteractiveDialog
+import com.moneymanager.app.core.designsystem.ConfirmDialog
 import com.moneymanager.app.core.designsystem.EmptyStateView
 import com.moneymanager.app.core.designsystem.PremiumCard
 import com.moneymanager.app.core.designsystem.QuickAddAmountDialog
 import com.moneymanager.app.core.designsystem.QuickTransferDialog
 import com.moneymanager.app.core.designsystem.StatusPill
+import com.moneymanager.app.core.designsystem.highVisibilitySwitchColors
 import com.moneymanager.app.core.designsystem.tabular
 import com.moneymanager.app.core.model.Account
+import com.moneymanager.app.core.model.AccountType
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountsScreen(
     state: AccountsUiState,
@@ -69,16 +74,20 @@ fun AccountsScreen(
     onQuickTransfer: (sourceId: String, destId: String, amountInput: String, note: String) -> Unit,
     onToggleTotalVisibility: () -> Unit,
     onToggleAccountVisibility: (String) -> Unit,
-    onSetArchived: (accountId: String, archived: Boolean) -> Unit,
+    onSetArchived: (accountId: String, deactivated: Boolean) -> Unit,
+    onDeleteAccount: (accountId: String) -> Unit = {},
+    onResetAddedMoney: (accountId: String) -> Unit = {},
+    linkedRecordCount: (accountId: String) -> Int = { 0 },
     onViewAccountTransactions: (accountId: String) -> Unit,
-    onConsumeFeedback: () -> Unit,
-    onBack: () -> Unit
+    onConsumeFeedback: () -> Unit
 ) {
     var editingAccount by remember { mutableStateOf<Account?>(null) }
     var showEditorDialog by remember { mutableStateOf(false) }
     var quickAddAccount by remember { mutableStateOf<Account?>(null) }
     var transferSourceId by remember { mutableStateOf<String?>(null) }
     var showTransferDialog by remember { mutableStateOf(false) }
+    var toggleActiveTarget by remember { mutableStateOf<Pair<Account, Boolean>?>(null) }
+    var deleteTarget by remember { mutableStateOf<Account?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(state.feedbackMessage) {
@@ -89,21 +98,11 @@ fun AccountsScreen(
     }
 
     val activeRows = state.rows.filter { it.account.isActive }
-    val archivedRows = state.rows.filter { !it.account.isActive }
+    val deactivatedRows = state.rows.filter { !it.account.isActive }
     val currency = state.settings.currency
     val dateFormat = state.settings.dateFormat
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Banks, Wallets & Cash") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                }
-            )
-        },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             FloatingActionButton(
@@ -132,14 +131,14 @@ fun AccountsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                "Total Active Balance",
+                                "Remaining Money",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = Color(0xFFCBD8E8)
                             )
                             IconButton(onClick = onToggleTotalVisibility, modifier = Modifier.size(30.dp)) {
                                 Icon(
                                     imageVector = if (state.balanceMasked) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                    contentDescription = "Toggle total balance visibility",
+                                    contentDescription = "Toggle remaining money visibility",
                                     tint = Color.White
                                 )
                             }
@@ -150,7 +149,7 @@ fun AccountsScreen(
                             color = Color.White
                         )
                         Text(
-                            "Each bank and cash account has its own visibility toggle, manual add, transfer, and monthly auto-add.",
+                            "${activeRows.size} active · ${deactivatedRows.size} deactivated · Separate eye toggle per bank & cash",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFF9CB4CE)
                         )
@@ -162,7 +161,7 @@ fun AccountsScreen(
                 item {
                     EmptyStateView(
                         title = "No Banks or Cash Yet",
-                        subtitle = "Choose from 40+ Indian banks (SBI, HDFC, ICICI, Axis, PNB, Kotak, etc.) or type a custom name, plus Cash.",
+                        subtitle = "Choose from 70+ Indian & international banks or add a custom bank name, plus Cash with money logos.",
                         actionLabel = "Add Bank / Cash",
                         onAction = { editingAccount = null; showEditorDialog = true }
                     )
@@ -170,7 +169,7 @@ fun AccountsScreen(
             } else {
                 if (activeRows.isNotEmpty()) {
                     item {
-                        Text("Active Banks & Cash", style = MaterialTheme.typography.titleMedium)
+                        Text("Active Banks & Cash (${activeRows.size})", style = MaterialTheme.typography.titleMedium)
                     }
                     items(activeRows, key = { it.account.accountId }) { row ->
                         val isHidden = row.account.accountId in state.hiddenAccountIds
@@ -188,16 +187,17 @@ fun AccountsScreen(
                                 showTransferDialog = true
                             },
                             onEdit = { editingAccount = row.account; showEditorDialog = true },
-                            onToggleArchive = { onSetArchived(row.account.accountId, true) }
+                            onDelete = { deleteTarget = row.account },
+                            onToggleActive = { toggleActiveTarget = row.account to true }
                         )
                     }
                 }
-                if (archivedRows.isNotEmpty()) {
+                if (deactivatedRows.isNotEmpty()) {
                     item {
                         Spacer(Modifier.height(4.dp))
-                        Text("Archived Accounts (History Retained)", style = MaterialTheme.typography.titleMedium)
+                        Text("Deactivated Banks & Cash (${deactivatedRows.size})", style = MaterialTheme.typography.titleMedium)
                     }
-                    items(archivedRows, key = { it.account.accountId }) { row ->
+                    items(deactivatedRows, key = { it.account.accountId }) { row ->
                         val isHidden = row.account.accountId in state.hiddenAccountIds
                         AccountCardItem(
                             row = row,
@@ -210,7 +210,8 @@ fun AccountsScreen(
                             onAddAmount = null,
                             onTransfer = null,
                             onEdit = { editingAccount = row.account; showEditorDialog = true },
-                            onToggleArchive = { onSetArchived(row.account.accountId, false) }
+                            onDelete = { deleteTarget = row.account },
+                            onToggleActive = { toggleActiveTarget = row.account to false }
                         )
                     }
                 }
@@ -223,6 +224,7 @@ fun AccountsScreen(
         AddEditBankOrCashDialog(
             existing = editingAccount,
             currency = currency,
+            existingAccounts = state.rows.map { it.account },
             onDismiss = { showEditorDialog = false },
             onSave = { input ->
                 onSaveAccountForm(input)
@@ -255,6 +257,97 @@ fun AccountsScreen(
             }
         )
     }
+
+    toggleActiveTarget?.let { (acc, deactivate) ->
+        ConfirmDialog(
+            title = if (deactivate) "Deactivate ${acc.accountName}?" else "Reactivate ${acc.accountName}?",
+            message = if (deactivate) {
+                "Historical transactions remain preserved, and no new entries can be added until reactivated."
+            } else {
+                "Reactivate ${acc.accountName} so it can be used for transactions and transfers again."
+            },
+            confirmText = if (deactivate) "Deactivate" else "Activate",
+            isDestructive = deactivate,
+            onConfirm = {
+                toggleActiveTarget = null
+                onSetArchived(acc.accountId, deactivate)
+            },
+            onDismiss = { toggleActiveTarget = null }
+        )
+    }
+
+    deleteTarget?.let { acc ->
+        val linked = linkedRecordCount(acc.accountId)
+        if (linked == 0) {
+            ConfirmDialog(
+                title = "Delete '${acc.accountName}'?",
+                message = "No transactions, loans, or recurring rules use this account. Deleting it removes it permanently.",
+                confirmText = "Delete",
+                isDestructive = true,
+                onConfirm = {
+                    deleteTarget = null
+                    onDeleteAccount(acc.accountId)
+                },
+                onDismiss = { deleteTarget = null }
+            )
+        } else {
+            CompactInteractiveDialog(
+                title = "Delete '${acc.accountName}'?",
+                onDismiss = { deleteTarget = null },
+                headerGradientColors = listOf(Color(0xFF991B1B), AppColors.Expense),
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            deleteTarget = null
+                            onResetAddedMoney(acc.accountId)
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.height(36.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.Warning)
+                    ) { Text("Reset Added ${currency.symbol} to 0", style = MaterialTheme.typography.labelSmall) }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { deleteTarget = null },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
+                }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "'${acc.accountName}' has $linked linked transaction(s) / loan(s) / rule(s). To keep all balances and reports accurate, it cannot be wiped directly.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        "You can reset its Added Money to ${currency.symbol}0, deactivate it, or view its history to delete linked entries first.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (acc.isActive) {
+                            OutlinedButton(
+                                onClick = {
+                                    deleteTarget = null
+                                    onSetArchived(acc.accountId, true)
+                                },
+                                modifier = Modifier.weight(1f).height(34.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) { Text("Deactivate", style = MaterialTheme.typography.labelSmall) }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                deleteTarget = null
+                                onViewAccountTransactions(acc.accountId)
+                            },
+                            modifier = Modifier.weight(1f).height(34.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) { Text("View History", style = MaterialTheme.typography.labelSmall) }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -269,11 +362,19 @@ private fun AccountCardItem(
     onAddAmount: (() -> Unit)?,
     onTransfer: (() -> Unit)?,
     onEdit: () -> Unit,
-    onToggleArchive: () -> Unit
+    onDelete: () -> Unit = {},
+    onToggleActive: () -> Unit
 ) {
     val acc = row.account
-    PremiumCard(onClick = onViewTransactions) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val isCard = acc.accountType == AccountType.CREDIT_CARD
+    PremiumCard(
+        onClick = onViewTransactions,
+        contentPadding = PaddingValues(14.dp),
+        modifier = if (isCard) {
+            Modifier.border(BorderStroke(1.6.dp, Color(0xFF7C3AED).copy(alpha = 0.65f)), RoundedCornerShape(18.dp))
+        } else Modifier
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -283,22 +384,32 @@ private fun AccountCardItem(
                     accountName = acc.accountName,
                     accountType = acc.accountType,
                     fallbackColor = acc.accountColor,
-                    size = 44.dp
+                    cashIconKey = acc.accountIcon,
+                    size = 42.dp
                 )
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(acc.accountName, style = MaterialTheme.typography.titleMedium)
-                        if (!acc.isActive) {
-                            Spacer(Modifier.width(6.dp))
-                            StatusPill("Archived", AppColors.Warning)
-                        }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(acc.accountName, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f, fill = false))
+                        AccountTypeHighlightBadge(acc.accountType)
                     }
-                    Text(
-                        "${acc.accountType.label} · ${DateTimeUtils.formatDateTime(acc.updatedAt, dateFormat)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        StatusPill(
+                            label = if (acc.isActive) "Active" else "Deactivated",
+                            color = if (acc.isActive) AppColors.Income else AppColors.Warning
+                        )
+                        Text(
+                            DateTimeUtils.formatDateTime(acc.updatedAt, dateFormat),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -319,7 +430,7 @@ private fun AccountCardItem(
             if (acc.autoDepositEnabled && acc.autoMonthlyDepositMinorUnits != null && acc.autoMonthlyDepositDay != null) {
                 StatusPill(
                     label = "Auto +${MoneyFormatter.format(acc.autoMonthlyDepositMinorUnits, currency, maskBalance = isHidden)}/mo on day ${acc.autoMonthlyDepositDay}",
-                    color = AppColors.Income
+                    color = AppColors.Teal
                 )
             }
 
@@ -329,19 +440,28 @@ private fun AccountCardItem(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "Opening: ${MoneyFormatter.format(acc.openingBalanceMinorUnits, currency, maskBalance = isHidden)}",
+                    "Added Money: ${MoneyFormatter.format(acc.openingBalanceMinorUnits, currency, maskBalance = isHidden)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Row {
-                    IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Rounded.Edit, contentDescription = "Edit account")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (acc.isActive) "Active" else "Off",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Switch(
+                        checked = acc.isActive,
+                        onCheckedChange = { onToggleActive() },
+                        colors = highVisibilitySwitchColors(AppColors.Income),
+                        modifier = Modifier.height(26.dp)
+                    )
+                    IconButton(onClick = onEdit, modifier = Modifier.size(30.dp)) {
+                        Icon(Icons.Rounded.Edit, contentDescription = "Edit bank", modifier = Modifier.size(16.dp))
                     }
-                    IconButton(onClick = onToggleArchive, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            if (acc.isActive) Icons.Rounded.Archive else Icons.Rounded.Unarchive,
-                            contentDescription = if (acc.isActive) "Archive" else "Restore"
-                        )
+                    IconButton(onClick = onDelete, modifier = Modifier.size(30.dp)) {
+                        Icon(Icons.Rounded.Delete, contentDescription = "Delete account", tint = AppColors.Expense, modifier = Modifier.size(16.dp))
                     }
                 }
             }
@@ -351,20 +471,26 @@ private fun AccountCardItem(
                     Button(
                         onClick = onAddAmount,
                         colors = ButtonDefaults.buttonColors(containerColor = AppColors.Income),
-                        modifier = Modifier.weight(1f)
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(34.dp)
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Add Amount")
+                        Text("Add Money", style = MaterialTheme.typography.labelSmall)
                     }
                     OutlinedButton(
                         onClick = onTransfer,
                         enabled = canTransfer,
-                        modifier = Modifier.weight(1f)
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(34.dp)
                     ) {
-                        Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Transfer")
+                        Text("Transfer", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }

@@ -81,6 +81,9 @@ class BackupManager @Inject constructor(
         val budgets = storageRepository.getBudgets()
         val goals = storageRepository.getSavingsGoals()
         val recurring = storageRepository.getRecurringTransactions()
+        val friendLoans = storageRepository.getFriendLoans()
+        val messData = storageRepository.getMessData()
+        val paymentReminders = runCatching { storageRepository.getVaultPaymentReminders() }.getOrDefault(emptyList())
         val settings = storageRepository.getSettings()
         val months = storageRepository.listTransactionMonths()
         val txByMonth = months.associateWith { month ->
@@ -98,7 +101,8 @@ class BackupManager @Inject constructor(
             transactionCount = txByMonth.values.sumOf { it.size },
             budgetCount = budgets.size,
             goalCount = goals.size,
-            recurringCount = recurring.size
+            recurringCount = recurring.size,
+            friendLoanCount = friendLoans.size
         )
         val payload = BackupPayload(
             metadata = metadata,
@@ -107,6 +111,9 @@ class BackupManager @Inject constructor(
             budgets = budgets,
             savingsGoals = goals,
             recurringTransactions = recurring,
+            friendLoans = friendLoans,
+            messData = messData,
+            paymentReminders = paymentReminders,
             transactionsByMonth = txByMonth,
             settings = settings
         )
@@ -278,9 +285,14 @@ class BackupManager @Inject constructor(
                 budgets = payload.budgets,
                 savingsGoals = payload.savingsGoals,
                 recurringTransactions = payload.recurringTransactions,
+                friendLoans = payload.friendLoans,
+                messData = payload.messData,
                 transactionsByMonth = payload.transactionsByMonth,
                 settings = payload.settings.copy(seededDefaultCategories = true)
             )
+            if (payload.paymentReminders.isNotEmpty()) {
+                storageRepository.saveVaultPaymentReminders(payload.paymentReminders)
+            }
 
             // Verify every primary file after writing.
             val checkFiles = activeStorage.fileManager.listEncryptedFiles()

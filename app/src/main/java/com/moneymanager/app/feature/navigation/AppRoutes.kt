@@ -29,9 +29,12 @@ object AppRoutes {
     const val REPORTS = "reports"
     const val SETTINGS = "settings"
     const val ACCOUNTS = "accounts"
+    const val FRIENDS = "friends"
+    const val MESS = "mess"
     const val CATEGORIES = "categories"
     const val GOALS = "goals"
     const val RECURRING = "recurring"
+    const val REMINDERS = "reminders"
     const val BACKUP = "backup"
     const val PIN_SETUP = "pin_setup"
 

@@ -4,11 +4,17 @@ import com.moneymanager.app.core.common.DateTimeUtils
 import com.moneymanager.app.core.model.Account
 import com.moneymanager.app.core.model.AppSettings
 import com.moneymanager.app.core.model.AuthConfig
+import com.moneymanager.app.core.model.AutoBackupConfig
 import com.moneymanager.app.core.model.Budget
 import com.moneymanager.app.core.model.Category
+import com.moneymanager.app.core.model.FriendLoan
+import com.moneymanager.app.core.model.MessData
+import com.moneymanager.app.core.model.MessSmsQueueEntry
+import com.moneymanager.app.core.model.PaymentReminder
 import com.moneymanager.app.core.model.PendingRecurringOccurrence
 import com.moneymanager.app.core.model.RecurringTransaction
 import com.moneymanager.app.core.model.SavingsGoal
+import com.moneymanager.app.core.model.SmsReminderSchedule
 import com.moneymanager.app.core.model.StorageManifest
 import com.moneymanager.app.core.model.Transaction
 import com.moneymanager.app.core.model.UserRegistry
@@ -86,6 +92,24 @@ class StorageRepository @Inject constructor(
         rootStorage.writeObject(AccountVaultManager.USERS_REGISTRY_FILE, registry, UserRegistry.serializer())
     }
 
+    suspend fun getPersistedSession(): com.moneymanager.app.core.model.PersistedSessionRecord? =
+        rootStorage.readObjectOrNull(
+            ACTIVE_SESSION_FILE,
+            com.moneymanager.app.core.model.PersistedSessionRecord.serializer()
+        )
+
+    suspend fun savePersistedSession(record: com.moneymanager.app.core.model.PersistedSessionRecord) {
+        rootStorage.writeObject(
+            ACTIVE_SESSION_FILE,
+            record,
+            com.moneymanager.app.core.model.PersistedSessionRecord.serializer()
+        )
+    }
+
+    suspend fun deletePersistedSession() {
+        rootStorage.deleteFile(ACTIVE_SESSION_FILE, deleteBackup = true)
+    }
+
     suspend fun getGlobalThemeMode(): com.moneymanager.app.core.model.ThemeMode {
         return runCatching {
             val raw = rootStorage.readFile(UI_THEME_FILE)
@@ -151,6 +175,8 @@ class StorageRepository @Inject constructor(
     private var goalsCache: List<SavingsGoal>? = null
     private var recurringCache: List<RecurringTransaction>? = null
     private var pendingRecurringCache: List<PendingRecurringOccurrence>? = null
+    private var friendLoansCache: List<FriendLoan>? = null
+    private var messDataCache: MessData? = null
     private var settingsCache: AppSettings? = null
     private val monthlyTxCache = mutableMapOf<String, List<Transaction>>()
 
@@ -160,6 +186,10 @@ class StorageRepository @Inject constructor(
     private val goalListSerializer = ListSerializer(SavingsGoal.serializer())
     private val recurringListSerializer = ListSerializer(RecurringTransaction.serializer())
     private val pendingListSerializer = ListSerializer(PendingRecurringOccurrence.serializer())
+    private val friendLoanListSerializer = ListSerializer(FriendLoan.serializer())
+    private val smsScheduleListSerializer = ListSerializer(SmsReminderSchedule.serializer())
+    private val messSmsQueueListSerializer = ListSerializer(MessSmsQueueEntry.serializer())
+    private val paymentReminderListSerializer = ListSerializer(PaymentReminder.serializer())
     private val txListSerializer = ListSerializer(Transaction.serializer())
 
     suspend fun clearInMemoryCache() {
@@ -175,6 +205,8 @@ class StorageRepository @Inject constructor(
         goalsCache = null
         recurringCache = null
         pendingRecurringCache = null
+        friendLoansCache = null
+        messDataCache = null
         settingsCache = null
         monthlyTxCache.clear()
     }
@@ -249,6 +281,134 @@ class StorageRepository @Inject constructor(
     suspend fun savePendingRecurring(items: List<PendingRecurringOccurrence>) = cacheMutex.withLock {
         storage.writeObject(PENDING_RECURRING_FILE, items, pendingListSerializer)
         pendingRecurringCache = items
+    }
+
+    suspend fun getFriendLoans(): List<FriendLoan> = cacheMutex.withLock {
+        friendLoansCache ?: (storage.readObjectOrNull(FRIEND_LOANS_FILE, friendLoanListSerializer) ?: emptyList())
+            .also { friendLoansCache = it }
+    }
+
+    suspend fun saveFriendLoans(items: List<FriendLoan>) = cacheMutex.withLock {
+        storage.writeObject(FRIEND_LOANS_FILE, items, friendLoanListSerializer)
+        friendLoansCache = items
+        updateManifestCountsLocked(friendLoanCount = items.size)
+    }
+
+    // --- Root Keystore-encrypted SMS schedule queue (used by FriendReminderSmsWorker while locked) ---
+
+    private val smsQueueMutex = Mutex()
+
+    suspend fun getSmsSchedules(): List<SmsReminderSchedule> = smsQueueMutex.withLock {
+        rootStorage.readObjectOrNull(SMS_SCHEDULES_FILE, smsScheduleListSerializer) ?: emptyList()
+    }
+
+    suspend fun saveSmsSchedules(items: List<SmsReminderSchedule>) = smsQueueMutex.withLock {
+        rootStorage.writeObject(SMS_SCHEDULES_FILE, items, smsScheduleListSerializer)
+    }
+
+    suspend fun upsertSmsSchedule(item: SmsReminderSchedule) = smsQueueMutex.withLock {
+        val current = (rootStorage.readObjectOrNull(SMS_SCHEDULES_FILE, smsScheduleListSerializer) ?: emptyList())
+            .toMutableList()
+        val idx = current.indexOfFirst { it.loanId == item.loanId && it.userId == item.userId }
+        if (idx >= 0) current[idx] = item else current.add(item)
+        rootStorage.writeObject(SMS_SCHEDULES_FILE, current, smsScheduleListSerializer)
+    }
+
+    suspend fun removeSmsSchedule(loanId: String, userId: String) = smsQueueMutex.withLock {
+        val current = rootStorage.readObjectOrNull(SMS_SCHEDULES_FILE, smsScheduleListSerializer) ?: emptyList()
+        val updated = current.filterNot { it.loanId == loanId && it.userId == userId }
+        if (updated.size != current.size) {
+            rootStorage.writeObject(SMS_SCHEDULES_FILE, updated, smsScheduleListSerializer)
+        }
+    }
+
+    suspend fun removeSmsSchedulesForUser(userId: String) = smsQueueMutex.withLock {
+        val current = rootStorage.readObjectOrNull(SMS_SCHEDULES_FILE, smsScheduleListSerializer) ?: emptyList()
+        val updated = current.filterNot { it.userId == userId }
+        if (updated.size != current.size) {
+            rootStorage.writeObject(SMS_SCHEDULES_FILE, updated, smsScheduleListSerializer)
+        }
+    }
+
+    // --- Mess Manager (per-user vault + root Keystore-encrypted auto-SMS queue) ---
+
+    suspend fun getMessData(): MessData = cacheMutex.withLock {
+        messDataCache ?: (storage.readObjectOrNull(MESS_DATA_FILE, MessData.serializer()) ?: MessData())
+            .also { messDataCache = it }
+    }
+
+    suspend fun saveMessData(data: MessData) = cacheMutex.withLock {
+        storage.writeObject(MESS_DATA_FILE, data, MessData.serializer())
+        messDataCache = data
+    }
+
+    suspend fun getMessSmsQueues(): List<MessSmsQueueEntry> = smsQueueMutex.withLock {
+        rootStorage.readObjectOrNull(MESS_SMS_QUEUE_FILE, messSmsQueueListSerializer) ?: emptyList()
+    }
+
+    suspend fun saveMessSmsQueues(items: List<MessSmsQueueEntry>) = smsQueueMutex.withLock {
+        rootStorage.writeObject(MESS_SMS_QUEUE_FILE, items, messSmsQueueListSerializer)
+    }
+
+    suspend fun upsertMessSmsQueue(entry: MessSmsQueueEntry) = smsQueueMutex.withLock {
+        val current = (rootStorage.readObjectOrNull(MESS_SMS_QUEUE_FILE, messSmsQueueListSerializer) ?: emptyList())
+            .toMutableList()
+        val idx = current.indexOfFirst { it.userId == entry.userId && it.groupId == entry.groupId }
+        if (idx >= 0) current[idx] = entry else current.add(entry)
+        rootStorage.writeObject(MESS_SMS_QUEUE_FILE, current, messSmsQueueListSerializer)
+    }
+
+    suspend fun removeMessSmsQueueForGroup(userId: String, groupId: String) = smsQueueMutex.withLock {
+        val current = rootStorage.readObjectOrNull(MESS_SMS_QUEUE_FILE, messSmsQueueListSerializer) ?: emptyList()
+        val updated = current.filterNot { it.userId == userId && it.groupId == groupId }
+        if (updated.size != current.size) {
+            rootStorage.writeObject(MESS_SMS_QUEUE_FILE, updated, messSmsQueueListSerializer)
+        }
+    }
+
+    suspend fun removeMessSmsQueueForUser(userId: String) = smsQueueMutex.withLock {
+        val current = rootStorage.readObjectOrNull(MESS_SMS_QUEUE_FILE, messSmsQueueListSerializer) ?: emptyList()
+        val updated = current.filterNot { it.userId == userId }
+        if (updated.size != current.size) {
+            rootStorage.writeObject(MESS_SMS_QUEUE_FILE, updated, messSmsQueueListSerializer)
+        }
+    }
+
+    suspend fun getPaymentReminders(): List<PaymentReminder> = smsQueueMutex.withLock {
+        rootStorage.readObjectOrNull(PAYMENT_REMINDERS_FILE, paymentReminderListSerializer) ?: emptyList()
+    }
+
+    suspend fun savePaymentReminders(reminders: List<PaymentReminder>) = smsQueueMutex.withLock {
+        rootStorage.writeObject(PAYMENT_REMINDERS_FILE, reminders, paymentReminderListSerializer)
+    }
+
+    suspend fun syncPaymentRemindersQueueForUser(userId: String, activeReminders: List<PaymentReminder>) = smsQueueMutex.withLock {
+        val current = rootStorage.readObjectOrNull(PAYMENT_REMINDERS_FILE, paymentReminderListSerializer) ?: emptyList()
+        val others = current.filterNot { it.userId == userId }
+        val toAdd = activeReminders.filter { !it.isDone }.map { it.copy(userId = userId) }
+        rootStorage.writeObject(PAYMENT_REMINDERS_FILE, others + toAdd, paymentReminderListSerializer)
+    }
+
+    suspend fun removePaymentRemindersForUser(userId: String) = smsQueueMutex.withLock {
+        val current = rootStorage.readObjectOrNull(PAYMENT_REMINDERS_FILE, paymentReminderListSerializer) ?: emptyList()
+        val updated = current.filterNot { it.userId == userId }
+        if (updated.size != current.size) {
+            rootStorage.writeObject(PAYMENT_REMINDERS_FILE, updated, paymentReminderListSerializer)
+        }
+    }
+
+    suspend fun getVaultPaymentReminders(): List<PaymentReminder> =
+        storage.readObjectOrNull(PAYMENT_REMINDERS_FILE, paymentReminderListSerializer) ?: emptyList()
+
+    suspend fun saveVaultPaymentReminders(reminders: List<PaymentReminder>) {
+        storage.writeObject(PAYMENT_REMINDERS_FILE, reminders, paymentReminderListSerializer)
+    }
+
+    suspend fun getAutoBackupConfig(): AutoBackupConfig =
+        storage.readObjectOrNull(AUTO_BACKUP_CONFIG_FILE, AutoBackupConfig.serializer()) ?: AutoBackupConfig()
+
+    suspend fun saveAutoBackupConfig(config: AutoBackupConfig) {
+        storage.writeObject(AUTO_BACKUP_CONFIG_FILE, config, AutoBackupConfig.serializer())
     }
 
     suspend fun getSettings(): AppSettings = cacheMutex.withLock {
@@ -354,6 +514,8 @@ class StorageRepository @Inject constructor(
         budgets: List<Budget>,
         savingsGoals: List<SavingsGoal>,
         recurringTransactions: List<RecurringTransaction>,
+        friendLoans: List<FriendLoan> = emptyList(),
+        messData: MessData = MessData(),
         transactionsByMonth: Map<String, List<Transaction>>,
         settings: AppSettings
     ) = cacheMutex.withLock {
@@ -367,6 +529,8 @@ class StorageRepository @Inject constructor(
         storage.writeObject(GOALS_FILE, savingsGoals, goalListSerializer)
         storage.writeObject(RECURRING_FILE, recurringTransactions, recurringListSerializer)
         storage.writeObject(PENDING_RECURRING_FILE, emptyList(), pendingListSerializer)
+        storage.writeObject(FRIEND_LOANS_FILE, friendLoans, friendLoanListSerializer)
+        storage.writeObject(MESS_DATA_FILE, messData, MessData.serializer())
         storage.writeObject(SETTINGS_FILE, settings, AppSettings.serializer())
 
         for (month in existingMonths) {
@@ -397,6 +561,7 @@ class StorageRepository @Inject constructor(
                 budgetCount = budgets.size,
                 goalCount = savingsGoals.size,
                 recurringCount = recurringTransactions.size,
+                friendLoanCount = friendLoans.size,
                 totalTransactionCount = totalTx,
                 createdAt = existingManifest?.createdAt?.ifBlank { now } ?: now,
                 updatedAt = now
@@ -410,6 +575,8 @@ class StorageRepository @Inject constructor(
         goalsCache = savingsGoals
         recurringCache = recurringTransactions
         pendingRecurringCache = emptyList()
+        friendLoansCache = friendLoans
+        messDataCache = messData
         settingsCache = settings
         monthlyTxCache.clear()
         monthlyTxCache.putAll(transactionsByMonth.filter { it.value.isNotEmpty() })
@@ -465,6 +632,7 @@ class StorageRepository @Inject constructor(
         budgetCount: Int? = null,
         goalCount: Int? = null,
         recurringCount: Int? = null,
+        friendLoanCount: Int? = null,
         totalTransactionCount: Int? = null
     ) {
         val existing = storage.readObjectOrNull(MANIFEST_FILE, StorageManifest.serializer())
@@ -478,6 +646,7 @@ class StorageRepository @Inject constructor(
             budgetCount = budgetCount ?: existing?.budgetCount ?: 0,
             goalCount = goalCount ?: existing?.goalCount ?: 0,
             recurringCount = recurringCount ?: existing?.recurringCount ?: 0,
+            friendLoanCount = friendLoanCount ?: existing?.friendLoanCount ?: 0,
             totalTransactionCount = totalTransactionCount ?: existing?.totalTransactionCount ?: 0,
             createdAt = existing?.createdAt?.ifBlank { now } ?: now,
             updatedAt = now
@@ -493,9 +662,16 @@ class StorageRepository @Inject constructor(
         const val GOALS_FILE = "savings-goals.enc"
         const val RECURRING_FILE = "recurring-transactions.enc"
         const val PENDING_RECURRING_FILE = "pending-recurring.enc"
+        const val FRIEND_LOANS_FILE = "friend-loans.enc"
+        const val SMS_SCHEDULES_FILE = "sms-schedules.enc"
+        const val MESS_DATA_FILE = "mess-data.enc"
+        const val MESS_SMS_QUEUE_FILE = "mess-sms-queue.enc"
+        const val PAYMENT_REMINDERS_FILE = "payment-reminders.enc"
+        const val AUTO_BACKUP_CONFIG_FILE = "auto-backup-config.enc"
         const val SETTINGS_FILE = "settings.enc"
         const val AUTH_CONFIG_FILE = "auth-config.enc"
         const val UI_THEME_FILE = "ui-theme.enc"
+        const val ACTIVE_SESSION_FILE = "active-session.enc"
         const val TRANSACTIONS_DIR = "transactions"
 
         private val MONTH_KEY_REGEX = Regex("^\\d{4}-(0[1-9]|1[0-2])$")

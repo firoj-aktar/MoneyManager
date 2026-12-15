@@ -22,14 +22,14 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -50,8 +50,10 @@ import androidx.compose.ui.unit.dp
 import com.moneymanager.app.core.common.DateTimeUtils
 import com.moneymanager.app.core.common.MoneyFormatter
 import com.moneymanager.app.core.designsystem.AppColors
+import com.moneymanager.app.core.designsystem.AppTextField
 import com.moneymanager.app.core.designsystem.AppIcons
 import com.moneymanager.app.core.designsystem.BudgetProgressBar
+import com.moneymanager.app.core.designsystem.CompactInteractiveDialog
 import com.moneymanager.app.core.designsystem.ConfirmDialog
 import com.moneymanager.app.core.designsystem.EmptyStateView
 import com.moneymanager.app.core.designsystem.IconBadge
@@ -68,6 +70,7 @@ fun BudgetsScreen(
     onNextMonth: () -> Unit,
     onSaveBudget: (existingId: String?, name: String, totalLimit: String, categoryLimits: Map<String, String>) -> Unit,
     onDeleteBudget: (budgetId: String) -> Unit,
+    onToggleVisibility: () -> Unit = {},
     onConsumeFeedback: () -> Unit
 ) {
     var showEditor by remember { mutableStateOf(false) }
@@ -107,22 +110,7 @@ fun BudgetsScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Monthly Budgets", style = MaterialTheme.typography.headlineSmall)
-                    if (progress != null) {
-                        IconButton(onClick = { showDeleteConfirm = true }) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "Delete budget", tint = AppColors.Expense)
-                        }
-                    }
-                }
-            }
-
-            // Month switcher
+            // Month switcher (+ delete budget when active)
             item {
                 PremiumCard(contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)) {
                     Row(
@@ -137,8 +125,15 @@ fun BudgetsScreen(
                             DateTimeUtils.formatMonthYear(state.selectedMonth, full = true),
                             style = MaterialTheme.typography.titleMedium
                         )
-                        IconButton(onClick = onNextMonth) {
-                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Next month")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (progress != null) {
+                                IconButton(onClick = { showDeleteConfirm = true }) {
+                                    Icon(Icons.Rounded.Delete, contentDescription = "Delete budget", tint = AppColors.Expense)
+                                }
+                            }
+                            IconButton(onClick = onNextMonth) {
+                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Next month")
+                            }
                         }
                     }
                 }
@@ -149,7 +144,7 @@ fun BudgetsScreen(
                     PremiumCard {
                         EmptyStateView(
                             title = "No Budget for ${DateTimeUtils.formatMonthYear(state.selectedMonth)}",
-                            subtitle = "Actual spending so far: ${MoneyFormatter.format(state.totalSpentThisMonthMinorUnits, currency)}. Set a total and per-category limit to track warnings at 75%, 90%, and 100%.",
+                            subtitle = "Actual spending so far: ${MoneyFormatter.format(state.totalSpentThisMonthMinorUnits, currency, maskBalance = state.isHidden)}. Set a total and per-category limit to track warnings at 75%, 90%, and 100%.",
                             actionLabel = "Create Monthly Budget",
                             onAction = { showEditor = true }
                         )
@@ -165,7 +160,14 @@ fun BudgetsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(progress.budget.budgetName, style = MaterialTheme.typography.titleLarge)
+                                Text(progress.budget.budgetName, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                                IconButton(onClick = onToggleVisibility) {
+                                    Icon(
+                                        imageVector = if (state.isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                        contentDescription = "Toggle budget visibility",
+                                        tint = AppColors.Teal
+                                    )
+                                }
                                 BudgetAlertPill(progress.overallAlertLevel)
                             }
                             Row(
@@ -175,7 +177,7 @@ fun BudgetsScreen(
                                 Column {
                                     Text("Spent", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text(
-                                        MoneyFormatter.format(progress.totalSpentMinorUnits, currency),
+                                        MoneyFormatter.format(progress.totalSpentMinorUnits, currency, maskBalance = state.isHidden),
                                         style = MaterialTheme.typography.titleLarge.tabular(),
                                         color = AppColors.Expense
                                     )
@@ -187,7 +189,7 @@ fun BudgetsScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        MoneyFormatter.format(kotlin.math.abs(progress.totalRemainingMinorUnits), currency),
+                                        MoneyFormatter.format(kotlin.math.abs(progress.totalRemainingMinorUnits), currency, maskBalance = state.isHidden),
                                         style = MaterialTheme.typography.titleLarge.tabular(),
                                         color = if (progress.totalRemainingMinorUnits >= 0L) AppColors.Income else AppColors.Expense
                                     )
@@ -203,7 +205,7 @@ fun BudgetsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    "Limit: ${MoneyFormatter.format(progress.budget.totalLimitMinorUnits, currency)}",
+                                    "Limit: ${MoneyFormatter.format(progress.budget.totalLimitMinorUnits, currency, maskBalance = state.isHidden)}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -242,7 +244,7 @@ fun BudgetsScreen(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(cat.categoryName, style = MaterialTheme.typography.titleSmall)
                                         Text(
-                                            "${MoneyFormatter.format(cat.spentMinorUnits, currency)} of ${MoneyFormatter.format(cat.limitMinorUnits, currency)}",
+                                            "${MoneyFormatter.format(cat.spentMinorUnits, currency, maskBalance = state.isHidden)} of ${MoneyFormatter.format(cat.limitMinorUnits, currency, maskBalance = state.isHidden)}",
                                             style = MaterialTheme.typography.bodySmall.tabular(),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -259,9 +261,9 @@ fun BudgetsScreen(
                                 ) {
                                     Text(
                                         if (cat.remainingMinorUnits >= 0L) {
-                                            "Remaining: ${MoneyFormatter.format(cat.remainingMinorUnits, currency)}"
+                                            "Remaining: ${MoneyFormatter.format(cat.remainingMinorUnits, currency, maskBalance = state.isHidden)}"
                                         } else {
-                                            "Over by: ${MoneyFormatter.format(-cat.remainingMinorUnits, currency)}"
+                                            "Over by: ${MoneyFormatter.format(-cat.remainingMinorUnits, currency, maskBalance = state.isHidden)}"
                                         },
                                         style = MaterialTheme.typography.labelSmall.tabular(),
                                         color = if (cat.remainingMinorUnits >= 0L) MaterialTheme.colorScheme.onSurfaceVariant else AppColors.Expense
@@ -346,54 +348,59 @@ private fun BudgetEditorDialog(
         }
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (existing == null) "Create Budget" else "Edit Budget") },
-        text = {
-            Column(
-                modifier = Modifier
-                    .height(380.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Budget Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = totalLimit,
-                    onValueChange = { totalLimit = it },
-                    label = { Text("Total Monthly Limit ($currencySymbol)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(4.dp))
-                Text("Category Limits (Optional)", style = MaterialTheme.typography.labelLarge)
-                categories.forEach { cat ->
-                    OutlinedTextField(
-                        value = categoryLimits[cat.categoryId].orEmpty(),
-                        onValueChange = { categoryLimits[cat.categoryId] = it },
-                        label = { Text("${cat.name} ($currencySymbol)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-        },
+    CompactInteractiveDialog(
+        title = if (existing == null) "Create Budget" else "Edit Budget",
+        onDismiss = onDismiss,
         confirmButton = {
             Button(
                 onClick = { onSave(name, totalLimit, categoryLimits.toMap()) },
                 enabled = totalLimit.isNotBlank(),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                modifier = Modifier.height(36.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
-            ) { Text("Save") }
+            ) { Text("Save", style = MaterialTheme.typography.labelMedium) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(
+                onClick = onDismiss,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.height(36.dp)
+            ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
         }
-    )
+    ) {
+        Column(
+            modifier = Modifier
+                .height(340.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            AppTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Budget Name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            AppTextField(
+                value = totalLimit,
+                onValueChange = { totalLimit = it },
+                label = { Text("Total Monthly Limit ($currencySymbol)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(2.dp))
+            Text("Category Limits (Optional)", style = MaterialTheme.typography.labelLarge)
+            categories.forEach { cat ->
+                AppTextField(
+                    value = categoryLimits[cat.categoryId].orEmpty(),
+                    onValueChange = { categoryLimits[cat.categoryId] = it },
+                    label = { Text("${cat.name} ($currencySymbol)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
 }

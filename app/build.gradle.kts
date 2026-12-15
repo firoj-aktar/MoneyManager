@@ -24,6 +24,30 @@ android {
         }
     }
 
+    val releaseKeystorePath = System.getenv("MM_KEYSTORE_PATH")
+    val releaseKeystorePassword = System.getenv("MM_KEYSTORE_PASSWORD")
+    val releaseKeyAlias = System.getenv("MM_KEY_ALIAS")
+    val releaseKeyPassword = System.getenv("MM_KEY_PASSWORD")
+    val hasReleaseSigning = !releaseKeystorePath.isNullOrBlank() &&
+        !releaseKeystorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank() &&
+        file(releaseKeystorePath).exists()
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
         debug {
             isMinifyEnabled = false
@@ -37,8 +61,13 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Unsigned release APK by default; configure signingConfig via environment variables for Play/distribution.
-            signingConfig = signingConfigs.findByName("debug")
+            // Uses private release keystore from env vars (MM_KEYSTORE_*) when configured;
+            // falls back to local debug signing only for personal on-device testing.
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.findByName("debug")
+            }
         }
     }
 

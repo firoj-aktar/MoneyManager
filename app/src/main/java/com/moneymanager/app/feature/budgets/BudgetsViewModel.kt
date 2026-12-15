@@ -9,6 +9,7 @@ import com.moneymanager.app.core.domain.FinancialCalculator
 import com.moneymanager.app.core.model.AppSettings
 import com.moneymanager.app.core.model.Category
 import com.moneymanager.app.core.model.CategoryBudget
+import com.moneymanager.app.core.model.PrivacyVisibilityState
 import com.moneymanager.app.core.model.TransactionType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +27,7 @@ data class BudgetsUiState(
     val expenseCategories: List<Category> = emptyList(),
     val totalSpentThisMonthMinorUnits: Long = 0L,
     val settings: AppSettings = AppSettings(),
+    val isHidden: Boolean = false,
     val feedbackMessage: String? = null
 )
 
@@ -39,9 +41,10 @@ class BudgetsViewModel @Inject constructor(
 
     val uiState: StateFlow<BudgetsUiState> = combine(
         financeRepository.snapshot,
+        financeRepository.visibility,
         _selectedMonth,
         _feedback
-    ) { snapshot, month, feedback ->
+    ) { snapshot, vis, month, feedback ->
         val budget = snapshot.budgets.find {
             it.year == month.year && it.month == month.monthValue
         }
@@ -60,6 +63,7 @@ class BudgetsViewModel @Inject constructor(
             expenseCategories = snapshot.categories.filter { it.type == TransactionType.EXPENSE },
             totalSpentThisMonthMinorUnits = spent,
             settings = snapshot.settings,
+            isHidden = vis.budgetsHidden,
             feedbackMessage = feedback
         )
     }.stateIn(
@@ -67,6 +71,10 @@ class BudgetsViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = BudgetsUiState()
     )
+
+    fun toggleVisibility() {
+        financeRepository.toggleBudgetsVisibility()
+    }
 
     fun previousMonth() {
         _selectedMonth.value = _selectedMonth.value.minusMonths(1)

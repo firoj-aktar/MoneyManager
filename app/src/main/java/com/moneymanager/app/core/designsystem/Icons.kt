@@ -81,7 +81,15 @@ object AppIcons {
     fun defaultIconForAccountType(type: AccountType): String = when (type) {
         AccountType.CASH -> "payments"
         AccountType.BANK -> "account_balance"
+        AccountType.SALARY -> "work"
         AccountType.SAVINGS -> "savings"
+        AccountType.CURRENT -> "account_balance"
+        AccountType.BUSINESS -> "business_center"
+        AccountType.JOINT -> "groups"
+        AccountType.FIXED_DEPOSIT -> "trending_up"
+        AccountType.RECURRING_DEPOSIT -> "savings"
+        AccountType.NRE_NRO -> "account_balance"
+        AccountType.CREDIT_CARD -> "credit_card"
         AccountType.WALLET -> "account_balance_wallet"
         AccountType.OTHER -> "credit_card"
     }

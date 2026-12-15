@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,13 +28,11 @@ import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,6 +55,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.moneymanager.app.core.designsystem.AppColors
+import com.moneymanager.app.core.designsystem.AppTextField
+import com.moneymanager.app.core.designsystem.CompactInteractiveDialog
 import com.moneymanager.app.core.designsystem.ConfirmDialog
 import com.moneymanager.app.core.designsystem.PremiumCard
 import com.moneymanager.app.core.storage.StorageHealthReport
@@ -65,7 +66,8 @@ fun AppLockScreen(
     state: AppLockUiState,
     onDigit: (String) -> Unit,
     onBackspace: () -> Unit,
-    onBiometricSuccess: () -> Unit
+    onBiometricSuccess: () -> Unit,
+    onSignOut: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val canBiometric = remember(context, state.biometricEnabled) {
@@ -140,89 +142,125 @@ fun AppLockScreen(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "Enter your ${state.expectedPinLength}-digit PIN to unlock",
+                text = if (state.pinEnabled) "Enter your ${state.expectedPinLength}-digit PIN to unlock"
+                else "Verify with biometrics to reopen",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color(0xFFB8C7DC)
             )
             Spacer(Modifier.height(28.dp))
 
-            // PIN dots
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                repeat(state.expectedPinLength) { idx ->
-                    val filled = idx < state.enteredPin.length
-                    Box(
-                        modifier = Modifier
-                            .size(16.dp)
-                            .clip(CircleShape)
-                            .background(if (filled) AppColors.TealLight else Color.White.copy(alpha = 0.25f))
-                    )
+            if (state.pinEnabled) {
+                // PIN dots
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    repeat(state.expectedPinLength) { idx ->
+                        val filled = idx < state.enteredPin.length
+                        Box(
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(if (filled) AppColors.TealLight else Color.White.copy(alpha = 0.25f))
+                        )
+                    }
                 }
             }
 
             Spacer(Modifier.height(18.dp))
             Text(
-                text = state.errorMessage ?: "Encrypted offline vault",
+                text = state.errorMessage ?: "Session active · Encrypted offline vault",
                 style = MaterialTheme.typography.bodySmall,
                 color = if (state.errorMessage != null) Color(0xFFFF8A8A) else Color(0xFF9FB2CC),
                 textAlign = TextAlign.Center
             )
         }
 
-        // Numeric PIN Pad
-        val rows = listOf(
-            listOf("1", "2", "3"),
-            listOf("4", "5", "6"),
-            listOf("7", "8", "9"),
-            listOf(if (canBiometric) "BIO" else "", "0", "DEL")
-        )
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            for (row in rows) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    for (key in row) {
-                        if (key.isEmpty()) {
-                            Spacer(Modifier.size(72.dp))
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(72.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = if (key == "BIO" || key == "DEL") 0.08f else 0.14f))
-                                    .clickable(enabled = state.lockoutRemainingSeconds == 0L || key == "BIO") {
-                                        when (key) {
-                                            "DEL" -> onBackspace()
-                                            "BIO" -> showBiometricPrompt()
-                                            else -> onDigit(key)
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                when (key) {
-                                    "DEL" -> Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.Backspace,
-                                        contentDescription = "Backspace",
-                                        tint = Color.White
-                                    )
-                                    "BIO" -> Icon(
-                                        imageVector = Icons.Rounded.Fingerprint,
-                                        contentDescription = "Unlock with biometrics",
-                                        tint = AppColors.TealLight,
-                                        modifier = Modifier.size(32.dp)
-                                    )
-                                    else -> Text(
-                                        text = key,
-                                        color = Color.White,
-                                        fontSize = 24.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
+        if (state.pinEnabled) {
+            // Numeric PIN Pad
+            val rows = listOf(
+                listOf("1", "2", "3"),
+                listOf("4", "5", "6"),
+                listOf("7", "8", "9"),
+                listOf(if (canBiometric) "BIO" else "", "0", "DEL")
+            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                for (row in rows) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        for (key in row) {
+                            if (key.isEmpty()) {
+                                Spacer(Modifier.size(72.dp))
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(72.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = if (key == "BIO" || key == "DEL") 0.08f else 0.14f))
+                                        .clickable(enabled = state.lockoutRemainingSeconds == 0L || key == "BIO") {
+                                            when (key) {
+                                                "DEL" -> onBackspace()
+                                                "BIO" -> showBiometricPrompt()
+                                                else -> onDigit(key)
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    when (key) {
+                                        "DEL" -> Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.Backspace,
+                                            contentDescription = "Backspace",
+                                            tint = Color.White
+                                        )
+                                        "BIO" -> Icon(
+                                            imageVector = Icons.Rounded.Fingerprint,
+                                            contentDescription = "Unlock with biometrics",
+                                            tint = AppColors.TealLight,
+                                            modifier = Modifier.size(32.dp)
+                                        )
+                                        else -> Text(
+                                            text = key,
+                                            color = Color.White,
+                                            fontSize = 24.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
                                 }
                             }
                         }
+                    }
+                }
+                if (onSignOut != null) {
+                    TextButton(
+                        onClick = onSignOut,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    ) {
+                        Text("Sign Out / Use Mobile Number", color = Color(0xFF9FB2CC))
+                    }
+                }
+            }
+        } else {
+            // Biometric-only reopen unlock mode
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Button(
+                    onClick = { showBiometricPrompt() },
+                    enabled = canBiometric,
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.Fingerprint, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Unlock with Biometrics")
+                }
+                if (onSignOut != null) {
+                    TextButton(onClick = onSignOut) {
+                        Text("Sign Out / Use Mobile Number", color = Color(0xFF9FB2CC))
                     }
                 }
             }
@@ -347,34 +385,42 @@ fun StorageRecoveryScreen(
     }
 
     if (pendingJson != null) {
-        AlertDialog(
-            onDismissRequest = { pendingJson = null; backupPassword = "" },
-            title = { Text("Enter Backup Password") },
-            text = {
-                OutlinedTextField(
-                    value = backupPassword,
-                    onValueChange = { backupPassword = it },
-                    label = { Text("Backup Password") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
+        CompactInteractiveDialog(
+            title = "Enter Backup Password",
+            onDismiss = { pendingJson = null; backupPassword = "" },
             confirmButton = {
-                Button(onClick = {
-                    val jsonData = pendingJson ?: return@Button
-                    val pwd = backupPassword
-                    pendingJson = null
-                    backupPassword = ""
-                    onRestoreBackup(jsonData, pwd)
-                }) {
-                    Text("Decrypt & Restore")
+                Button(
+                    onClick = {
+                        val jsonData = pendingJson ?: return@Button
+                        val pwd = backupPassword
+                        pendingJson = null
+                        backupPassword = ""
+                        onRestoreBackup(jsonData, pwd)
+                    },
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                    modifier = Modifier.height(36.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
+                ) {
+                    Text("Decrypt & Restore", style = MaterialTheme.typography.labelMedium)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingJson = null; backupPassword = "" }) { Text("Cancel") }
+                TextButton(
+                    onClick = { pendingJson = null; backupPassword = "" },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.height(36.dp)
+                ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
             }
-        )
+        ) {
+            AppTextField(
+                value = backupPassword,
+                onValueChange = { backupPassword = it },
+                label = { Text("Backup Password") },
+                visualTransformation = PasswordVisualTransformation(),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 
     if (showResetConfirm) {

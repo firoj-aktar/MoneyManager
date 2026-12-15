@@ -7,6 +7,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,16 +24,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -47,6 +50,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.moneymanager.app.core.common.DateTimeUtils
@@ -71,22 +76,39 @@ data class BankAccountFormInput(
 )
 
 /**
- * Dialog to add/edit any Indian bank (searchable suggestions + custom typed name),
- * wallet, or Cash account, including optional automatic fixed monthly deposit settings.
+ * Compact, interactive modal for adding/editing Indian & international banks, wallets, or Cash.
+ * - First row: Radio buttons (Bank / Online vs Cash).
+ * - Compact search box with search icon on the RIGHT side.
+ * - When an existing bank is picked from the list, its logo and name are locked/disabled.
+ * - Manual custom bank toggle unlocks name entry and logo accent color selection.
+ * - Purpose selector (Salary, Savings, Current, Business, Joint, FD, RD, NRE/NRO, Credit Card, Wallet, Other).
+ * - Cash mode shows selectable money-style logos.
  */
 @Composable
 fun AddEditBankOrCashDialog(
     existing: Account?,
     currency: CurrencyCode,
+    existingAccounts: List<Account> = emptyList(),
     onDismiss: () -> Unit,
     onSave: (BankAccountFormInput) -> Unit
 ) {
     var isCashMode by remember { mutableStateOf(existing?.accountType == AccountType.CASH) }
+    var useCustomBankName by remember {
+        mutableStateOf(
+            existing != null && existing.accountType != AccountType.CASH && existing.bankCode == null
+        )
+    }
     var searchQuery by remember { mutableStateOf("") }
     var selectedBankCode by remember { mutableStateOf(existing?.bankCode) }
     var name by remember { mutableStateOf(existing?.accountName ?: "") }
-    var type by remember { mutableStateOf(existing?.accountType ?: AccountType.BANK) }
-    var openingBalance by remember {
+    var type by remember { mutableStateOf(existing?.accountType ?: AccountType.SAVINGS) }
+    var cashIconKey by remember {
+        mutableStateOf(
+            if (existing?.accountType == AccountType.CASH) existing.accountIcon.ifBlank { "payments" }
+            else "payments"
+        )
+    }
+    var addedMoney by remember {
         mutableStateOf(
             existing?.openingBalanceMinorUnits?.let { MoneyFormatter.minorToEditableString(it) } ?: ""
         )
@@ -102,184 +124,422 @@ fun AddEditBankOrCashDialog(
     }
     var autoDay by remember { mutableStateOf((existing?.autoMonthlyDepositDay ?: 1).toString()) }
 
+    val otherAccounts = remember(existingAccounts, existing?.accountId) {
+        existingAccounts.filter { it.accountId != existing?.accountId }
+    }
+    fun normName(s: String): String = s.trim().lowercase().replace(Regex("\\s+"), " ")
+    fun kindGroup(t: AccountType): String = if (t == AccountType.CREDIT_CARD) "CARD" else "BANK"
+
+    val effectiveType = if (isCashMode) AccountType.CASH else type
+    val effectiveBankCode = if (isCashMode) "cash" else if (useCustomBankName) null else selectedBankCode
+
+    val sameBankExistsAsBank = !isCashMode && !useCustomBankName && selectedBankCode != null &&
+        otherAccounts.any {
+            it.bankCode?.equals(selectedBankCode, ignoreCase = true) == true && kindGroup(it.accountType) == "BANK"
+        }
+    val sameBankExistsAsCard = !isCashMode && !useCustomBankName && selectedBankCode != null &&
+        otherAccounts.any {
+            it.bankCode?.equals(selectedBankCode, ignoreCase = true) == true && kindGroup(it.accountType) == "CARD"
+        }
+
+    val nameConflict = name.isNotBlank() && otherAccounts.any { normName(it.accountName) == normName(name) }
+    val duplicateError: String? = when {
+        nameConflict -> "An account named '${name.trim()}' already exists. Name must be different."
+        !isCashMode && !useCustomBankName && selectedBankCode != null && kindGroup(effectiveType) == "CARD" && sameBankExistsAsCard ->
+            "This bank's Credit Card is already added. Choose a different card or edit the existing one."
+        !isCashMode && !useCustomBankName && selectedBankCode != null && kindGroup(effectiveType) == "BANK" && sameBankExistsAsBank ->
+            "This bank account is already added. To add its Credit Card, select 'Credit Card' below."
+        else -> null
+    }
+
+    // Unlock name editing for custom bank, cash, OR Credit Card mode (so cards can be uniquely named like "SBI SimplyCLICK Card")
+    val existingBankSelected = !isCashMode && !useCustomBankName && selectedBankCode != null && type != AccountType.CREDIT_CARD
     val suggestions = remember(searchQuery, isCashMode) {
         IndianBankCatalog.search(searchQuery, onlyCash = isCashMode)
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                when {
-                    existing != null -> "Edit ${existing.accountName}"
-                    isCashMode -> "Add Cash Account"
-                    else -> "Add Bank / Online Account"
-                }
+    CompactInteractiveDialog(
+        title = when {
+            existing != null -> "Edit ${existing.accountName}"
+            isCashMode -> "Add Cash Account"
+            type == AccountType.CREDIT_CARD -> "Add Credit Card"
+            else -> "Add Bank / Online Account"
+        },
+        onDismiss = onDismiss,
+        leadingContent = {
+            BankLogoBadge(
+                bankCode = if (isCashMode) "cash" else selectedBankCode,
+                accountName = name.ifBlank { if (isCashMode) "Cash" else "BK" },
+                accountType = effectiveType,
+                fallbackColor = selectedColor,
+                cashIconKey = cashIconKey,
+                size = 30.dp
             )
         },
-        text = {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 460.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        headerGradientColors = when {
+            isCashMode -> listOf(Color(0xFF0E6B47), AppColors.Income)
+            type == AccountType.CREDIT_CARD -> listOf(Color(0xFF4C1D95), Color(0xFF7C3AED))
+            else -> listOf(AppColors.DeepNavy, Color(0xFF165B6B))
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(
+                        BankAccountFormInput(
+                            existingId = existing?.accountId,
+                            name = name.trim(),
+                            type = effectiveType,
+                            openingBalanceInput = addedMoney,
+                            color = selectedColor,
+                            icon = if (isCashMode) cashIconKey else "account_balance",
+                            bankCode = effectiveBankCode,
+                            autoDepositEnabled = autoEnabled,
+                            autoMonthlyAmountInput = autoAmount,
+                            autoMonthlyDayInput = autoDay
+                        )
+                    )
+                },
+                enabled = name.isNotBlank() && duplicateError == null,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                modifier = Modifier.height(36.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (type == AccountType.CREDIT_CARD && !isCashMode) Color(0xFF7C3AED) else AppColors.Teal
+                )
             ) {
-                if (existing == null) {
+                Text(if (existing == null) "Save" else "Update", style = MaterialTheme.typography.labelMedium)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.height(36.dp)
+            ) {
+                Text("Cancel", style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 460.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Line 1: Radio Buttons (Bank / Online vs Cash)
+            if (existing == null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        FilterChip(
+                        InteractiveRadioOption(
+                            label = "Bank / Online",
                             selected = !isCashMode,
+                            accent = AppColors.Teal,
                             onClick = {
                                 isCashMode = false
-                                type = AccountType.BANK
+                                if (type == AccountType.CASH) type = AccountType.SAVINGS
                                 if (selectedBankCode == "cash") {
                                     selectedBankCode = null
                                     name = ""
                                 }
                             },
-                            label = { Text("Bank / Online") },
-                            modifier = Modifier.weight(1f),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                            )
+                            modifier = Modifier.weight(1f)
                         )
-                        FilterChip(
+                        InteractiveRadioOption(
+                            label = "Cash",
                             selected = isCashMode,
+                            accent = AppColors.Income,
                             onClick = {
                                 isCashMode = true
+                                useCustomBankName = false
                                 type = AccountType.CASH
                                 selectedBankCode = "cash"
-                                selectedColor = 0xFF16A36A
-                                if (name.isBlank()) name = "Cash in Hand"
+                                selectedColor = IndianBankCatalog.cashLogoOptions
+                                    .find { it.iconKey == cashIconKey }?.primaryColor ?: 0xFF16A36A
+                                if (name.isBlank() || IndianBankCatalog.byCode(selectedBankCode) != null) {
+                                    name = "Cash in Hand"
+                                }
                             },
-                            label = { Text("Cash") },
-                            modifier = Modifier.weight(1f),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = AppColors.Income,
-                                selectedLabelColor = Color.White
-                            )
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
+            }
 
-                // Live Bank Emblem Preview + Name field (typed custom option)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    BankLogoBadge(
-                        bankCode = selectedBankCode,
-                        accountName = name.ifBlank { if (isCashMode) "Cash" else "BK" },
-                        accountType = type,
-                        fallbackColor = selectedColor,
-                        size = 44.dp
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text(if (isCashMode) "Cash Label" else "Bank / Custom Name") },
-                        placeholder = { Text(if (isCashMode) "e.g. Home Cash" else "Pick below or type custom") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                // Searchable Indian Bank Suggestions
-                if (!isCashMode) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        label = { Text("Search Indian Banks & Wallets") },
-                        placeholder = { Text("SBI, HDFC, ICICI, Axis, PNB, PhonePe...") },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 150.dp)
-                    ) {
-                        LazyColumn(modifier = Modifier.padding(4.dp)) {
-                            items(suggestions.take(15), key = { it.code }) { bank ->
-                                val isSelected = selectedBankCode == bank.code
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(
-                                            if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                                            else Color.Transparent
-                                        )
-                                        .clickable {
-                                            selectedBankCode = bank.code
-                                            name = bank.name
-                                            selectedColor = bank.primaryColor
-                                            type = bank.defaultAccountType
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    BankLogoBadge(
-                                        bankCode = bank.code,
-                                        accountName = bank.name,
-                                        accountType = bank.defaultAccountType,
-                                        fallbackColor = bank.primaryColor,
-                                        size = 30.dp
-                                    )
-                                    Spacer(Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(bank.name, style = MaterialTheme.typography.bodySmall)
-                                        Text(
-                                            bank.category,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                            if (suggestions.isEmpty()) {
-                                item {
-                                    Text(
-                                        "No match found — your typed bank name above will be saved as a custom bank.",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(10.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf(AccountType.BANK, AccountType.SAVINGS, AccountType.WALLET, AccountType.OTHER).forEach { t ->
-                            FilterChip(
-                                selected = type == t,
-                                onClick = { type = t },
-                                label = { Text(t.label) }
-                            )
-                        }
-                    }
-                }
-
-                OutlinedTextField(
-                    value = openingBalance,
-                    onValueChange = { openingBalance = it },
-                    label = { Text(if (existing == null) "Current / Opening Amount (${currency.symbol})" else "Opening Balance (${currency.symbol})") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+            if (!isCashMode) {
+                // Unified compact search box with search icon on RIGHT side
+                AppSearchField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholderText = "Search Indian & global banks (SBI, HDFC, HSBC, Fi...)"
                 )
 
-                // Color picker
-                Text("Accent Color", style = MaterialTheme.typography.labelMedium)
+                // Bank Suggestion List
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 136.dp)
+                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                ) {
+                    LazyColumn(modifier = Modifier.padding(4.dp)) {
+                        items(suggestions, key = { it.code }) { bank ->
+                            val isSelected = selectedBankCode == bank.code && !useCustomBankName
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (isSelected) AppColors.Teal.copy(alpha = 0.14f)
+                                        else Color.Transparent
+                                    )
+                                    .clickable {
+                                        useCustomBankName = false
+                                        selectedBankCode = bank.code
+                                        selectedColor = bank.primaryColor
+                                        val alreadyHasBank = otherAccounts.any {
+                                            it.bankCode?.equals(bank.code, ignoreCase = true) == true && kindGroup(it.accountType) == "BANK"
+                                        }
+                                        val alreadyHasCard = otherAccounts.any {
+                                            it.bankCode?.equals(bank.code, ignoreCase = true) == true && kindGroup(it.accountType) == "CARD"
+                                        }
+                                        if (alreadyHasBank && !alreadyHasCard) {
+                                            type = AccountType.CREDIT_CARD
+                                            name = "${bank.name} Credit Card"
+                                        } else {
+                                            type = bank.defaultAccountType
+                                            name = bank.name
+                                        }
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                BankLogoBadge(
+                                    bankCode = bank.code,
+                                    accountName = bank.name,
+                                    accountType = bank.defaultAccountType,
+                                    fallbackColor = bank.primaryColor,
+                                    size = 28.dp
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(bank.name, style = MaterialTheme.typography.bodySmall, fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal)
+                                    Text(
+                                        bank.category,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                        if (suggestions.isEmpty()) {
+                            item {
+                                Text(
+                                    "Bank not found — tick 'Custom bank name' below to add it manually.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(8.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Toggle for manual custom bank name when bank isn't in list
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            useCustomBankName = !useCustomBankName
+                            if (useCustomBankName) {
+                                selectedBankCode = null
+                                name = ""
+                            }
+                        },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = useCustomBankName,
+                        onCheckedChange = { checked ->
+                            useCustomBankName = checked
+                            if (checked) {
+                                selectedBankCode = null
+                                name = ""
+                            }
+                        },
+                        modifier = Modifier.size(30.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "Bank not in list? Add custom name manually",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+
+            // Live Emblem + Bank/Cash Name Field (DISABLED when existing bank is selected!)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BankLogoBadge(
+                    bankCode = if (isCashMode) "cash" else selectedBankCode,
+                    accountName = name.ifBlank { if (isCashMode) "Cash" else "BK" },
+                    accountType = if (isCashMode) AccountType.CASH else type,
+                    fallbackColor = selectedColor,
+                    cashIconKey = cashIconKey,
+                    size = 40.dp
+                )
+                Spacer(Modifier.width(8.dp))
+                AppTextField(
+                    value = name,
+                    onValueChange = { if (!existingBankSelected) name = it },
+                    enabled = !existingBankSelected,
+                    label = {
+                        Text(
+                            when {
+                                isCashMode -> "Cash Name"
+                                existingBankSelected -> "Bank Name (Locked)"
+                                else -> "Custom Bank Name"
+                            }
+                        )
+                    },
+                    trailingIcon = {
+                        if (existingBankSelected) {
+                            Icon(Icons.Rounded.Lock, contentDescription = "Locked", modifier = Modifier.size(16.dp))
+                        }
+                    },
+                    singleLine = true,
+                    isError = duplicateError != null,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            if (duplicateError != null) {
+                Surface(
+                    color = AppColors.Expense.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = duplicateError,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AppColors.Expense,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            } else if (!isCashMode && type == AccountType.CREDIT_CARD && sameBankExistsAsBank) {
+                Surface(
+                    color = Color(0xFF7C3AED).copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AccountTypeHighlightBadge(AccountType.CREDIT_CARD)
+                        Text(
+                            text = "Same bank allowed! Clearly marked as Credit Card separately from your Bank account.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF7C3AED)
+                        )
+                    }
+                }
+            }
+
+            // Cash Mode: Selectable money-look logo icons
+            if (isCashMode) {
+                Text("Select Cash / Money Logo", style = MaterialTheme.typography.labelMedium)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    IndianBankCatalog.cashLogoOptions.forEach { opt ->
+                        val selected = cashIconKey == opt.iconKey
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (selected) AppColors.Income.copy(alpha = 0.14f) else Color.Transparent
+                                )
+                                .border(
+                                    width = if (selected) 1.5.dp else 0.dp,
+                                    color = if (selected) AppColors.Income else Color.Transparent,
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .clickable {
+                                    cashIconKey = opt.iconKey
+                                    selectedColor = opt.primaryColor
+                                }
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            BankLogoBadge(
+                                bankCode = "cash",
+                                accountName = opt.label,
+                                accountType = AccountType.CASH,
+                                fallbackColor = opt.primaryColor,
+                                cashIconKey = opt.iconKey,
+                                size = 34.dp
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(opt.label, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            } else {
+                // Account purpose / sub-type chips in responsive phone-width grid (2 initial rows + Show More)
+                Text("Bank Account Type", style = MaterialTheme.typography.labelMedium)
+                ResponsiveExpandableGrid(
+                    items = IndianBankCatalog.bankPurposeTypes,
+                    minItemWidth = 104.dp,
+                    initialRows = 2,
+                    minColumns = 2,
+                    maxColumns = 3,
+                    horizontalSpacing = 6.dp,
+                    verticalSpacing = 4.dp,
+                    accentColor = AppColors.Teal
+                ) { purpose ->
+                    val isCard = purpose == AccountType.CREDIT_CARD
+                    val chipColor = if (isCard) Color(0xFF7C3AED) else MaterialTheme.colorScheme.primary
+                    FilterChip(
+                        selected = type == purpose,
+                        onClick = {
+                            val prevWasCard = type == AccountType.CREDIT_CARD
+                            type = purpose
+                            if (isCard && !prevWasCard && !useCustomBankName && selectedBankCode != null) {
+                                if (!name.contains("card", ignoreCase = true) && name.isNotBlank()) {
+                                    name = "$name Credit Card"
+                                }
+                            } else if (!isCard && prevWasCard && !useCustomBankName && selectedBankCode != null) {
+                                val catalog = IndianBankCatalog.byCode(selectedBankCode)
+                                if (catalog != null) name = catalog.name
+                            }
+                        },
+                        label = { Text(purpose.label, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = chipColor,
+                            selectedLabelColor = Color.White
+                        )
+                    )
+                }
+            }
+
+            // Logo accent color picker — ONLY shown when adding custom bank name or Cash (disabled for existing bank!)
+            if (useCustomBankName || isCashMode) {
+                Text("Logo Color", style = MaterialTheme.typography.labelMedium)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -298,87 +558,113 @@ fun AddEditBankOrCashDialog(
                         )
                     }
                 }
+            }
 
-                // Auto fixed monthly amount toggle
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                    modifier = Modifier.fillMaxWidth()
+            AppTextField(
+                value = addedMoney,
+                onValueChange = { addedMoney = it },
+                label = { Text("Added Money (${currency.symbol})") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            // Auto-add fixed monthly deposit toggle
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Auto-Add Every Month", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    "Automatically credit a fixed amount each month (e.g. salary / allowance).",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(checked = autoEnabled, onCheckedChange = { autoEnabled = it })
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Auto-Add Every Month", style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                "Credit a fixed amount monthly (salary / allowance).",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                        if (autoEnabled) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(
-                                    value = autoAmount,
-                                    onValueChange = { autoAmount = it },
-                                    label = { Text("Amount (${currency.symbol})") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1.4f)
-                                )
-                                OutlinedTextField(
-                                    value = autoDay,
-                                    onValueChange = { autoDay = it.filter(Char::isDigit).take(2) },
-                                    label = { Text("Day (1-28)") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
+                        Switch(
+                            checked = autoEnabled,
+                            onCheckedChange = { autoEnabled = it },
+                            colors = highVisibilitySwitchColors(AppColors.Teal)
+                        )
+                    }
+                    if (autoEnabled) {
+                        var showDayPicker by remember { mutableStateOf(false) }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AppTextField(
+                                value = autoAmount,
+                                onValueChange = { autoAmount = it },
+                                label = { Text("Amount (${currency.symbol})") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                modifier = Modifier.weight(1.3f)
+                            )
+                            Surface(
+                                onClick = { showDayPicker = true },
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                shadowElevation = 2.dp,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(top = 8.dp)
+                                    .height(52.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.CalendarMonth,
+                                        contentDescription = "Pick monthly day",
+                                        tint = AppColors.Teal,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        "Day ${autoDay.ifBlank { "1" }}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
                             }
+                        }
+                        if (showDayPicker) {
+                            ColorfulDayOfMonthPickerDialog(
+                                title = "Auto-Add Monthly Day",
+                                initialDay = autoDay.toIntOrNull() ?: 1,
+                                onDismiss = { showDayPicker = false },
+                                onDaySelected = { picked ->
+                                    autoDay = picked.toString()
+                                    showDayPicker = false
+                                }
+                            )
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    onSave(
-                        BankAccountFormInput(
-                            existingId = existing?.accountId,
-                            name = name.trim(),
-                            type = type,
-                            openingBalanceInput = openingBalance,
-                            color = selectedColor,
-                            icon = if (type == AccountType.CASH) "payments" else "account_balance",
-                            bankCode = selectedBankCode,
-                            autoDepositEnabled = autoEnabled,
-                            autoMonthlyAmountInput = autoAmount,
-                            autoMonthlyDayInput = autoDay
-                        )
-                    )
-                },
-                enabled = name.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
-            ) {
-                Text(if (existing == null) "Save" else "Update")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
+        }
+    }
 }
 
 /**
- * One-tap manual amount addition dialog for any bank or cash account.
- * Stores exact date and 12-hour timestamp automatically.
+ * Compact interactive manual amount addition modal storing exact date & 12-hour timestamp.
  */
 @Composable
 fun QuickAddAmountDialog(
@@ -391,65 +677,64 @@ fun QuickAddAmountDialog(
     var note by remember { mutableStateOf("") }
     val nowLabel = remember { DateTimeUtils.formatDateTime(DateTimeUtils.nowUtcIso()) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                BankLogoBadge(
-                    bankCode = account.bankCode,
-                    accountName = account.accountName,
-                    accountType = account.accountType,
-                    fallbackColor = account.accountColor,
-                    size = 34.dp
-                )
-                Spacer(Modifier.width(10.dp))
-                Column {
-                    Text("Add Amount", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        account.accountName,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+    CompactInteractiveDialog(
+        title = "Add Money · ${account.accountName}",
+        onDismiss = onDismiss,
+        leadingContent = {
+            BankLogoBadge(
+                bankCode = account.bankCode,
+                accountName = account.accountName,
+                accountType = account.accountType,
+                fallbackColor = account.accountColor,
+                cashIconKey = account.accountIcon,
+                size = 28.dp
+            )
         },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    "Recorded timestamp: $nowLabel",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = AppColors.Teal
-                )
-                OutlinedTextField(
-                    value = amount,
-                    onValueChange = { amount = it },
-                    label = { Text("Amount to Add (${currency.symbol})") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = { Text("Note (optional, e.g. Salary / Deposit)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
+        headerGradientColors = listOf(Color(0xFF0E6B47), AppColors.Income),
         confirmButton = {
             Button(
                 onClick = { onConfirm(amount, note) },
                 enabled = amount.isNotBlank(),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                modifier = Modifier.height(36.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.Income)
-            ) { Text("Add Now") }
+            ) { Text("Add Now", style = MaterialTheme.typography.labelMedium) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.height(36.dp)
+            ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
+        }
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "Timestamp: $nowLabel",
+                style = MaterialTheme.typography.labelSmall,
+                color = AppColors.Teal
+            )
+            AppTextField(
+                value = amount,
+                onValueChange = { amount = it },
+                label = { Text("Amount (${currency.symbol})") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            AppTextField(
+                value = note,
+                onValueChange = { note = it },
+                label = { Text("Note (optional, e.g. Salary / Cash Deposit)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
 }
 
 /**
- * Dedicated Quick Transfer dialog supporting Bank → Bank, Online → Cash, and Cash → Online.
+ * Compact interactive transfer modal supporting Bank → Bank, Online → Cash, and Cash → Online.
  */
 @Composable
 fun QuickTransferDialog(
@@ -478,134 +763,128 @@ fun QuickTransferDialog(
         else -> "Bank → Bank"
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.SwapHoriz, contentDescription = null, tint = AppColors.Teal)
-                Spacer(Modifier.width(8.dp))
-                Text("Transfer Money")
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (active.size < 2) {
-                    Text(
-                        "Add at least 2 active accounts (for example, a Bank account and a Cash account) to transfer money between them.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AppColors.Warning
-                    )
-                } else {
-                    // Quick preset chips for Cash -> Online / Online -> Cash / Bank -> Bank
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        val firstCash = active.firstOrNull { it.accountType == AccountType.CASH }
-                        val firstOnline = active.firstOrNull { it.accountType != AccountType.CASH }
-                        val onlineAccounts = active.filter { it.accountType != AccountType.CASH }
-                        if (firstOnline != null && firstCash != null) {
-                            FilterChip(
-                                selected = modeLabel == "Online → Cash",
-                                onClick = {
-                                    sourceId = firstOnline.accountId
-                                    destId = firstCash.accountId
-                                },
-                                label = { Text("Online → Cash") }
-                            )
-                            FilterChip(
-                                selected = modeLabel == "Cash → Online",
-                                onClick = {
-                                    sourceId = firstCash.accountId
-                                    destId = firstOnline.accountId
-                                },
-                                label = { Text("Cash → Online") }
-                            )
-                        }
-                        if (onlineAccounts.size >= 2) {
-                            FilterChip(
-                                selected = modeLabel == "Bank → Bank",
-                                onClick = {
-                                    sourceId = onlineAccounts[0].accountId
-                                    destId = onlineAccounts[1].accountId
-                                },
-                                label = { Text("Bank → Bank") }
-                            )
-                        }
-                    }
-
-                    Text("From", style = MaterialTheme.typography.labelMedium)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        active.forEach { acc ->
-                            FilterChip(
-                                selected = sourceId == acc.accountId,
-                                onClick = {
-                                    sourceId = acc.accountId
-                                    if (destId == acc.accountId) {
-                                        destId = active.firstOrNull { it.accountId != acc.accountId }?.accountId.orEmpty()
-                                    }
-                                },
-                                leadingIcon = {
-                                    BankLogoBadge(acc.bankCode, acc.accountName, acc.accountType, acc.accountColor, size = 20.dp)
-                                },
-                                label = { Text(acc.accountName) }
-                            )
-                        }
-                    }
-
-                    Text("To", style = MaterialTheme.typography.labelMedium)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        active.filter { it.accountId != sourceId }.forEach { acc ->
-                            FilterChip(
-                                selected = destId == acc.accountId,
-                                onClick = { destId = acc.accountId },
-                                leadingIcon = {
-                                    BankLogoBadge(acc.bankCode, acc.accountName, acc.accountType, acc.accountColor, size = 20.dp)
-                                },
-                                label = { Text(acc.accountName) }
-                            )
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = amount,
-                        onValueChange = { amount = it },
-                        label = { Text("Amount (${currency.symbol})") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = note,
-                        onValueChange = { note = it },
-                        label = { Text("Note (optional, e.g. ATM withdrawal)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(
-                        "$modeLabel · $nowLabel",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AppColors.Teal
-                    )
-                }
-            }
+    CompactInteractiveDialog(
+        title = "Transfer Money ($modeLabel)",
+        onDismiss = onDismiss,
+        leadingContent = {
+            Icon(Icons.Rounded.SwapHoriz, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
         },
         confirmButton = {
             Button(
                 onClick = { onTransfer(sourceId, destId, amount, note) },
                 enabled = active.size >= 2 && sourceId.isNotBlank() && destId.isNotBlank() && sourceId != destId && amount.isNotBlank(),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                modifier = Modifier.height(36.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
-            ) { Text("Transfer") }
+            ) { Text("Transfer", style = MaterialTheme.typography.labelMedium) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.height(36.dp)
+            ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
+        }
+    ) {
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (active.size < 2) {
+                Text(
+                    "Activate at least 2 accounts (e.g. a Bank and Cash) to transfer money.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppColors.Warning
+                )
+            } else {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val firstCash = active.firstOrNull { it.accountType == AccountType.CASH }
+                    val firstOnline = active.firstOrNull { it.accountType != AccountType.CASH }
+                    val onlineAccounts = active.filter { it.accountType != AccountType.CASH }
+                    if (firstOnline != null && firstCash != null) {
+                        FilterChip(
+                            selected = modeLabel == "Online → Cash",
+                            onClick = { sourceId = firstOnline.accountId; destId = firstCash.accountId },
+                            label = { Text("Online → Cash", style = MaterialTheme.typography.labelSmall) }
+                        )
+                        FilterChip(
+                            selected = modeLabel == "Cash → Online",
+                            onClick = { sourceId = firstCash.accountId; destId = firstOnline.accountId },
+                            label = { Text("Cash → Online", style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                    if (onlineAccounts.size >= 2) {
+                        FilterChip(
+                            selected = modeLabel == "Bank → Bank",
+                            onClick = { sourceId = onlineAccounts[0].accountId; destId = onlineAccounts[1].accountId },
+                            label = { Text("Bank → Bank", style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                }
+
+                Text("From", style = MaterialTheme.typography.labelMedium)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    active.forEach { acc ->
+                        FilterChip(
+                            selected = sourceId == acc.accountId,
+                            onClick = {
+                                sourceId = acc.accountId
+                                if (destId == acc.accountId) {
+                                    destId = active.firstOrNull { it.accountId != acc.accountId }?.accountId.orEmpty()
+                                }
+                            },
+                            leadingIcon = {
+                                BankLogoBadge(acc.bankCode, acc.accountName, acc.accountType, acc.accountColor, acc.accountIcon, size = 18.dp)
+                            },
+                            label = { Text(acc.accountName, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                }
+
+                Text("To", style = MaterialTheme.typography.labelMedium)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    active.filter { it.accountId != sourceId }.forEach { acc ->
+                        FilterChip(
+                            selected = destId == acc.accountId,
+                            onClick = { destId = acc.accountId },
+                            leadingIcon = {
+                                BankLogoBadge(acc.bankCode, acc.accountName, acc.accountType, acc.accountColor, acc.accountIcon, size = 18.dp)
+                            },
+                            label = { Text(acc.accountName, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                }
+
+                AppTextField(
+                    value = amount,
+                    onValueChange = { amount = it },
+                    label = { Text("Amount (${currency.symbol})") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                AppTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("Note (optional, e.g. ATM withdrawal)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    "$modeLabel · $nowLabel",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AppColors.Teal
+                )
+            }
+        }
+    }
 }

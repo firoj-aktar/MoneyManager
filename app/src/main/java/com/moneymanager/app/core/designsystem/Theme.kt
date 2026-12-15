@@ -6,11 +6,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import com.moneymanager.app.core.model.AppLanguage
 import com.moneymanager.app.core.model.ThemeMode
 
 private val LightColorScheme = lightColorScheme(
@@ -68,6 +70,7 @@ private val DarkColorScheme = darkColorScheme(
 @Composable
 fun MoneyManagerTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
+    language: AppLanguage = AppLanguage.ENGLISH,
     content: @Composable () -> Unit
 ) {
     val darkTheme = when (themeMode) {
@@ -82,7 +85,7 @@ fun MoneyManagerTheme(
         SideEffect {
             val window = (view.context as? Activity)?.window ?: return@SideEffect
             @Suppress("DEPRECATION")
-            window.statusBarColor = if (darkTheme) AppColors.DarkBackground.toArgb() else AppColors.DeepNavy.toArgb()
+            window.statusBarColor = if (darkTheme) Color(0xFF0B1C33).toArgb() else Color(0xFF0E2949).toArgb()
             @Suppress("DEPRECATION")
             window.navigationBarColor = colorScheme.surface.toArgb()
             WindowCompat.getInsetsController(window, view).apply {
@@ -92,9 +95,11 @@ fun MoneyManagerTheme(
         }
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = MoneyTypography,
-        content = content
-    )
+    CompositionLocalProvider(LocalAppStrings provides AppStrings.forLanguage(language)) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = MoneyTypography,
+            content = content
+        )
+    }
 }

@@ -1,0 +1,211 @@
+package com.moneymanager.app
+
+import com.moneymanager.app.core.common.AppDispatchers
+import com.moneymanager.app.core.common.DateTimeUtils
+import com.moneymanager.app.core.data.FinanceRepository
+import com.moneymanager.app.core.device.SmsSendResult
+import com.moneymanager.app.core.device.SmsSender
+import com.moneymanager.app.core.domain.FinancialCalculator
+import com.moneymanager.app.core.domain.FriendLoanSmsFormatter
+import com.moneymanager.app.core.model.AccountType
+import com.moneymanager.app.core.model.FriendLoanStatus
+import com.moneymanager.app.core.model.FriendLoanType
+import com.moneymanager.app.core.model.SmsDeliveryStatus
+import com.moneymanager.app.core.security.AccountVaultManager
+import com.moneymanager.app.core.security.AuthManager
+import com.moneymanager.app.core.security.BootSnapshot
+import com.moneymanager.app.core.security.BootStateProvider
+import com.moneymanager.app.core.security.EncryptionManager
+import com.moneymanager.app.core.security.SoftwareAesGcmKeyProvider
+import com.moneymanager.app.core.storage.BackupManager
+import com.moneymanager.app.core.storage.FileManager
+import com.moneymanager.app.core.storage.SecureFileStorage
+import com.moneymanager.app.core.storage.StorageRecoveryManager
+import com.moneymanager.app.core.storage.StorageRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.time.LocalDate
+import javax.crypto.KeyGenerator
+
+class FriendLoanTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    private class FakeSmsSender(
+        var granted: Boolean = true
+    ) : SmsSender {
+        val sentMessages = mutableListOf<Pair<String, String>>()
+        override fun hasSendSmsPermission(): Boolean = granted
+        override suspend fun sendSms(phoneNumber: String, message: String): SmsSendResult {
+            if (!granted) return SmsSendResult.PermissionDenied
+            sentMessages.add(phoneNumber to message)
+            return SmsSendResult.Sent(DateTimeUtils.nowUtcIso(), 1)
+        }
+    }
+
+    private fun createEnv(smsSender: SmsSender): Pair<FinanceRepository, StorageRepository> {
+        val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        val dispatchers = object : AppDispatchers {
+            override val io = Dispatchers.IO
+            override val default = Dispatchers.Default
+            override val main = Dispatchers.Main
+        }
+        val kp = SoftwareAesGcmKeyProvider(KeyGenerator.getInstance("AES").apply { init(256) }.generateKey())
+        val storage = SecureFileStorage(FileManager(tempFolder.newFolder()), EncryptionManager(kp, json), json, dispatchers)
+        val storageRepo = StorageRepository(storage)
+        val recovery = StorageRecoveryManager(storage, dispatchers)
+        val auth = AuthManager()
+        val backup = BackupManager(storageRepo, storage, json, dispatchers)
+        val bootProvider = object : BootStateProvider {
+            override fun currentBootSnapshot() = BootSnapshot(bootCount = 1, bootEpochApproxMs = 1_000_000L)
+        }
+        val finRepo = FinanceRepository(storageRepo, storage, recovery, auth, backup, AccountVaultManager(), bootProvider, smsSender)
+        return finRepo to storageRepo
+    }
+
+    @Test
+    fun `phone normalization validation and default message formatting work`() {
+        assertEquals("+919876543210", FriendLoanSmsFormatter.normalizePhoneNumber("+91 98765-43210"))
+        assertEquals("9876543210", FriendLoanSmsFormatter.normalizePhoneNumber("(987) 654 3210"))
+        assertTrue(FriendLoanSmsFormatter.isValidPhoneNumber("+91 98765-43210"))
+        assertFalse(FriendLoanSmsFormatter.isValidPhoneNumber("12345"))
+
+        val msg = FriendLoanSmsFormatter.buildDefaultMessage(
+            loanType = FriendLoanType.LENT,
+            friendName = "Rahul",
+            remainingMinorUnits = 250_000L, // ₹2,500.00
+            loanDateIso = "2026-12-01",
+            reminderDateIso = "2026-12-08"
+        )
+        assertTrue(msg.contains("Rahul"))
+        assertTrue(msg.contains("2,500.00"))
+        assertTrue(msg.contains("08 Dec 2026"))
+    }
+
+    @Test
+    fun `lent and borrow adjust bank and cash balances without distorting income or expense`() = runTest {
+        val sms = FakeSmsSender()
+        val (finRepo, storageRepo) = createEnv(sms)
+        finRepo.initializeSecurityState()
+        finRepo.registerAccount("Tester", "9876543210", "pass123".toCharArray()).getOrThrow()
+
+        val bank = finRepo.createAccount(
+            name = "HDFC Bank",
+            type = AccountType.BANK,
+            openingBalanceMinorUnits = 1_000_000L, // ₹10,000
+            color = 0xFF004C8F,
+            icon = "account_balance"
+        ).getOrThrow()
+        val cash = finRepo.createAccount(
+            name = "Cash",
+            type = AccountType.CASH,
+            openingBalanceMinorUnits = 500_000L, // ₹5,000
+            color = 0xFF16A36A,
+            icon = "payments"
+        ).getOrThrow()
+
+        val today = LocalDate.now().toString()
+        // Lend ₹3,000 from HDFC with auto-SMS in 5 days + send immediately
+        val lent = finRepo.createFriendLoan(
+            loanType = FriendLoanType.LENT,
+            friendName = "Amit",
+            rawPhoneNumber = "+91 98765 00001",
+            isFromContacts = true,
+            amountMinorUnits = 300_000L,
+            accountId = bank.accountId,
+            loanDate = today,
+            notes = "Trip advance",
+            autoSmsEnabled = true,
+            reminderAfterDays = 5,
+            customSmsMessage = null,
+            sendSmsNow = true
+        ).getOrThrow()
+
+        assertEquals(SmsDeliveryStatus.SENT, lent.smsStatus)
+        assertEquals(1, sms.sentMessages.size)
+        assertEquals("+919876500001", sms.sentMessages.first().first)
+        assertEquals(1, storageRepo.getSmsSchedules().size)
+        assertEquals(700_000L, finRepo.snapshot.value.accounts.first { it.accountId == bank.accountId }.currentBalanceMinorUnits)
+        // Must not create fake Income/Expense transactions
+        assertEquals(0, finRepo.snapshot.value.transactions.size)
+
+        // Borrow ₹1,000 into Cash
+        val borrowed = finRepo.createFriendLoan(
+            loanType = FriendLoanType.BORROWED,
+            friendName = "Neha",
+            rawPhoneNumber = "9876500002",
+            isFromContacts = false,
+            amountMinorUnits = 100_000L,
+            accountId = cash.accountId,
+            loanDate = today,
+            notes = "Dinner split",
+            autoSmsEnabled = false,
+            reminderAfterDays = 7,
+            customSmsMessage = null,
+            sendSmsNow = false
+        ).getOrThrow()
+
+        assertEquals(600_000L, finRepo.snapshot.value.accounts.first { it.accountId == cash.accountId }.currentBalanceMinorUnits)
+
+        // Amit repays ₹1,200 into Cash (partial)
+        val partial = finRepo.addFriendLoanPayment(
+            loanId = lent.loanId,
+            amountMinorUnits = 120_000L,
+            accountId = cash.accountId,
+            paymentDate = today,
+            note = "Cash return"
+        ).getOrThrow()
+        assertEquals(FriendLoanStatus.PARTIAL, FriendLoanSmsFormatter.statusOf(partial))
+        assertEquals(180_000L, FriendLoanSmsFormatter.remainingAmountMinorUnits(partial))
+        assertEquals(720_000L, finRepo.snapshot.value.accounts.first { it.accountId == cash.accountId }.currentBalanceMinorUnits)
+
+        val summary = FinancialCalculator.calculateFriendLoanSummary(finRepo.snapshot.value.friendLoans)
+        assertEquals(180_000L, summary.toReceiveMinorUnits)
+        assertEquals(100_000L, summary.toPayMinorUnits)
+        assertEquals(80_000L, summary.netPositionMinorUnits)
+
+        // Amit settles remaining ₹1,800 into HDFC -> cancels pending auto-SMS schedule!
+        val settled = finRepo.addFriendLoanPayment(
+            loanId = lent.loanId,
+            amountMinorUnits = 180_000L,
+            accountId = bank.accountId,
+            paymentDate = today,
+            note = "Full return"
+        ).getOrThrow()
+        assertTrue(settled.isSettled)
+        assertEquals(0, storageRepo.getSmsSchedules().size)
+        assertEquals(880_000L, finRepo.snapshot.value.accounts.first { it.accountId == bank.accountId }.currentBalanceMinorUnits)
+
+        // Manual SMS send on borrowed record works
+        val manualRes = finRepo.sendFriendLoanSmsNow(borrowed.loanId, "Hi Neha, paying ₹1000 tonight.").getOrThrow()
+        assertTrue(manualRes is SmsSendResult.Sent)
+        assertEquals(2, sms.sentMessages.size)
+
+        // Logout clears pending schedules for privacy
+        finRepo.createFriendLoan(
+            loanType = FriendLoanType.LENT,
+            friendName = "Vikram",
+            rawPhoneNumber = "9876500003",
+            isFromContacts = false,
+            amountMinorUnits = 50_000L,
+            accountId = bank.accountId,
+            loanDate = today,
+            notes = null,
+            autoSmsEnabled = true,
+            reminderAfterDays = 3,
+            customSmsMessage = null,
+            sendSmsNow = false
+        ).getOrThrow()
+        assertEquals(1, storageRepo.getSmsSchedules().size)
+        finRepo.logout()
+        assertEquals(0, storageRepo.getSmsSchedules().size)
+    }
+}

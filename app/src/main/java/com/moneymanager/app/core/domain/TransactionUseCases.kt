@@ -54,7 +54,7 @@ object TransactionValidator {
         val sourceAccount = accounts.find { it.accountId == accountId }
             ?: return ValidationResult.Invalid("Selected account was not found.")
         if (existingTransactionId == null && !sourceAccount.isActive) {
-            return ValidationResult.Invalid("Cannot add new transactions to an archived account.")
+            return ValidationResult.Invalid("Cannot add new transactions to a deactivated account.")
         }
 
         if (type == TransactionType.TRANSFER) {
@@ -67,7 +67,7 @@ object TransactionValidator {
             val destAccount = accounts.find { it.accountId == destinationAccountId }
                 ?: return ValidationResult.Invalid("Destination account was not found.")
             if (existingTransactionId == null && !destAccount.isActive) {
-                return ValidationResult.Invalid("Cannot transfer to an archived account.")
+                return ValidationResult.Invalid("Cannot transfer to a deactivated account.")
             }
         } else {
             if (categoryId.isNullOrBlank()) {

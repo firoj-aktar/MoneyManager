@@ -28,6 +28,7 @@ data class RecurringUiState(
     val accounts: List<Account> = emptyList(),
     val categories: List<Category> = emptyList(),
     val settings: AppSettings = AppSettings(),
+    val isHidden: Boolean = false,
     val feedbackMessage: String? = null
 )
 
@@ -40,14 +41,16 @@ class RecurringViewModel @Inject constructor(
 
     val uiState: StateFlow<RecurringUiState> = combine(
         financeRepository.snapshot,
+        financeRepository.visibility,
         _feedback
-    ) { snapshot, feedback ->
+    ) { snapshot, vis, feedback ->
         RecurringUiState(
             rules = snapshot.recurringTransactions,
             pending = snapshot.pendingRecurring,
             accounts = snapshot.accounts,
             categories = snapshot.categories,
             settings = snapshot.settings,
+            isHidden = vis.recurringHidden,
             feedbackMessage = feedback
         )
     }.stateIn(
@@ -55,6 +58,8 @@ class RecurringViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = RecurringUiState()
     )
+
+    fun toggleVisibility() = financeRepository.toggleRecurringVisibility()
 
     fun saveRule(
         existingId: String?,

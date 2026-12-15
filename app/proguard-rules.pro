@@ -29,9 +29,11 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
-# Remove debug/verbose logging in release builds if any inadvertently exist
+# Strip all Android logging calls in release builds as defense-in-depth
 -assumenosideeffects class android.util.Log {
     public static int d(...);
     public static int v(...);
     public static int i(...);
+    public static int w(...);
+    public static int e(...);
 }

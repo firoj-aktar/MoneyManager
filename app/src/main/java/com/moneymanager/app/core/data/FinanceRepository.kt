@@ -1,7 +1,11 @@
 package com.moneymanager.app.core.data
 
 import com.moneymanager.app.core.common.DateTimeUtils
+import com.moneymanager.app.core.device.SmsSendResult
+import com.moneymanager.app.core.device.SmsSender
 import com.moneymanager.app.core.domain.FinancialCalculator
+import com.moneymanager.app.core.domain.FriendLoanSmsFormatter
+import com.moneymanager.app.core.domain.MessMessageFormatter
 import com.moneymanager.app.core.domain.RecurringScheduleEngine
 import com.moneymanager.app.core.domain.TransactionValidator
 import com.moneymanager.app.core.domain.ValidationResult
@@ -10,23 +14,40 @@ import com.moneymanager.app.core.model.AccountType
 import com.moneymanager.app.core.model.ActiveUserSession
 import com.moneymanager.app.core.model.AppSettings
 import com.moneymanager.app.core.model.AuthConfig
+import com.moneymanager.app.core.model.AutoBackupConfig
 import com.moneymanager.app.core.model.Budget
 import com.moneymanager.app.core.model.Category
 import com.moneymanager.app.core.model.CategoryBudget
 import com.moneymanager.app.core.model.DefaultCatalog
 import com.moneymanager.app.core.model.FinanceSnapshot
+import com.moneymanager.app.core.model.FriendLoan
+import com.moneymanager.app.core.model.FriendLoanPayment
+import com.moneymanager.app.core.model.FriendLoanType
 import com.moneymanager.app.core.model.GoalContribution
+import com.moneymanager.app.core.model.MessConfig
+import com.moneymanager.app.core.model.MessData
+import com.moneymanager.app.core.model.MessDefaultTemplates
+import com.moneymanager.app.core.model.MessMember
+import com.moneymanager.app.core.model.MessPaymentRecord
+import com.moneymanager.app.core.model.MessQueueMember
+import com.moneymanager.app.core.model.MessSmsQueueEntry
 import com.moneymanager.app.core.model.PaymentMethod
+import com.moneymanager.app.core.model.PaymentReminder
 import com.moneymanager.app.core.model.PendingRecurringOccurrence
+import com.moneymanager.app.core.model.PersistedSessionRecord
+import com.moneymanager.app.core.model.PrivacyVisibilityState
 import com.moneymanager.app.core.model.RecurrenceType
 import com.moneymanager.app.core.model.RecurringTransaction
 import com.moneymanager.app.core.model.SavingsGoal
+import com.moneymanager.app.core.model.SmsDeliveryStatus
+import com.moneymanager.app.core.model.SmsReminderSchedule
 import com.moneymanager.app.core.model.Transaction
 import com.moneymanager.app.core.model.TransactionType
 import com.moneymanager.app.core.model.UserAccountRecord
 import com.moneymanager.app.core.security.AccountVaultManager
 import com.moneymanager.app.core.security.ActiveDekKeyProvider
 import com.moneymanager.app.core.security.AuthManager
+import com.moneymanager.app.core.security.BootStateProvider
 import com.moneymanager.app.core.security.KeyStatus
 import com.moneymanager.app.core.security.PinVerifyResult
 import com.moneymanager.app.core.security.VaultAuthResult
@@ -62,7 +83,9 @@ class FinanceRepository @Inject constructor(
     private val recoveryManager: StorageRecoveryManager,
     private val authManager: AuthManager,
     private val backupManager: BackupManager,
-    private val accountVaultManager: AccountVaultManager
+    private val accountVaultManager: AccountVaultManager,
+    private val bootStateProvider: BootStateProvider,
+    private val smsSender: SmsSender
 ) {
     private val opMutex = Mutex()
     private var activeDekProvider: ActiveDekKeyProvider? = null
@@ -83,6 +106,12 @@ class FinanceRepository @Inject constructor(
     private val _isAuthenticated = MutableStateFlow(false)
     val isAuthenticated: StateFlow<Boolean> = _isAuthenticated.asStateFlow()
 
+    private val _isQuickLocked = MutableStateFlow(false)
+    val isQuickLocked: StateFlow<Boolean> = _isQuickLocked.asStateFlow()
+
+    private val _quickPinEnabled = MutableStateFlow(false)
+    val quickPinEnabled: StateFlow<Boolean> = _quickPinEnabled.asStateFlow()
+
     private val _activeUser = MutableStateFlow<ActiveUserSession?>(null)
     val activeUser: StateFlow<ActiveUserSession?> = _activeUser.asStateFlow()
 
@@ -98,18 +127,49 @@ class FinanceRepository @Inject constructor(
     private val _privacyMasked = MutableStateFlow(false)
     val privacyMasked: StateFlow<Boolean> = _privacyMasked.asStateFlow()
 
+    private val _visibility = MutableStateFlow(PrivacyVisibilityState())
+    val visibility: StateFlow<PrivacyVisibilityState> = _visibility.asStateFlow()
+
+    private val _paymentReminders = MutableStateFlow<List<PaymentReminder>>(emptyList())
+    val paymentReminders: StateFlow<List<PaymentReminder>> = _paymentReminders.asStateFlow()
+
+    private val _autoBackupConfig = MutableStateFlow(AutoBackupConfig())
+    val autoBackupConfig: StateFlow<AutoBackupConfig> = _autoBackupConfig.asStateFlow()
+
+    private val _autoBackupVersion = MutableStateFlow(0L)
+    val autoBackupVersion: StateFlow<Long> = _autoBackupVersion.asStateFlow()
+
+    private val _snapshotLoadError = MutableStateFlow<String?>(null)
+    val snapshotLoadError: StateFlow<String?> = _snapshotLoadError.asStateFlow()
+
     private val _lastBackgroundEpochMs = MutableStateFlow<Long?>(null)
 
     suspend fun initializeSecurityState(): StorageHealthReport = opMutex.withLock {
+        // Preserve an already-active live session on this singleton (e.g. duplicate Activity launch,
+        // notification tap, or re-bound ViewModel) so Dashboard is never wiped back to loading.
+        if (_isAuthenticated.value && activeScopedStorage != null) {
+            if (!_isQuickLocked.value && !_snapshot.value.isLoaded) {
+                loadSnapshotLocked()
+            }
+            return@withLock _healthReport.value ?: recoveryManager.runRootRegistryHealthCheck().also {
+                _healthReport.value = it
+            }
+        }
+
         val report = recoveryManager.runRootRegistryHealthCheck()
         _healthReport.value = report
-        // Enforce strict zero-data state until a user explicitly signs in.
+        // Start with empty in-memory financial state.
         storageRepository.enableMultiUserIsolation()
         _isAuthenticated.value = false
+        _isQuickLocked.value = false
         _isLocked.value = true
+        _quickPinEnabled.value = false
+        _pinEnabled.value = false
         _activeUser.value = null
         _snapshot.value = FinanceSnapshot()
+        _snapshotLoadError.value = null
         _privacyMasked.value = false
+        _visibility.value = PrivacyVisibilityState()
 
         if (!report.keyLostWithExistingData) {
             when (secureFileStorage.ensureKeyReady()) {
@@ -119,13 +179,59 @@ class FinanceRepository @Inject constructor(
                     _settingsOnly.value = AppSettings(themeMode = savedGlobalTheme)
                     val registry = runCatching { storageRepository.getUserRegistry() }.getOrNull()
                     _hasLegacyData.value = storageRepository.hasLegacySingleVaultData()
-                    val bioUserId = registry?.lastBiometricUserId
-                    _biometricQuickUnlockAvailable.value = if (!bioUserId.isNullOrBlank()) {
-                        val user = registry.users.find { it.userId == bioUserId }
-                        user?.biometricEnabled == true &&
-                            storageRepository.readBiometricWrappedDek(bioUserId) != null
+
+                    // Restore long-term session ONLY if phone has NOT rebooted and user did NOT log out.
+                    val persisted = runCatching { storageRepository.getPersistedSession() }.getOrNull()
+                    if (persisted != null && registry != null) {
+                        val sameBoot = bootStateProvider.isSameBoot(
+                            persisted.bootCount,
+                            persisted.bootEpochApproxMs
+                        )
+                        val record = registry.users.find { it.userId == persisted.userId }
+                        if (!sameBoot || record == null) {
+                            // Phone rebooted or account missing -> clear long-term session & require full login.
+                            runCatching { storageRepository.deletePersistedSession() }
+                            _biometricQuickUnlockAvailable.value = false
+                        } else {
+                            val dekBytes = runCatching {
+                                Base64.getDecoder().decode(persisted.dekBase64)
+                            }.getOrNull()
+                            if (dekBytes != null && dekBytes.size == 32) {
+                                try {
+                                    val requireQuickLock = record.quickPinEnabled || record.biometricEnabled
+                                    attachAuthenticatedSessionLocked(
+                                        record = record,
+                                        dekBytes = dekBytes,
+                                        persistLongTermSession = false,
+                                        startQuickLocked = requireQuickLock
+                                    )
+                                    if (!requireQuickLock) {
+                                        loadSnapshotLocked().getOrThrow()
+                                    } else {
+                                        // Only load theme/lock timeout preference, NOT financial records.
+                                        val userSettings = runCatching { storageRepository.getSettings() }
+                                            .getOrDefault(AppSettings(themeMode = savedGlobalTheme))
+                                        _settingsOnly.value = userSettings.copy(themeMode = savedGlobalTheme)
+                                    }
+                                } catch (_: Exception) {
+                                    runCatching { storageRepository.deletePersistedSession() }
+                                    wipeActiveSessionMemoryLocked(clearBiometricPointer = false, deletePersistedSession = true)
+                                } finally {
+                                    dekBytes.fill(0)
+                                }
+                            } else {
+                                runCatching { storageRepository.deletePersistedSession() }
+                            }
+                        }
                     } else {
-                        false
+                        val bioUserId = registry?.lastBiometricUserId
+                        _biometricQuickUnlockAvailable.value = if (!bioUserId.isNullOrBlank()) {
+                            val user = registry.users.find { it.userId == bioUserId }
+                            user?.biometricEnabled == true &&
+                                storageRepository.readBiometricWrappedDek(bioUserId) != null
+                        } else {
+                            false
+                        }
                     }
                 }
                 else -> Unit
@@ -243,19 +349,51 @@ class FinanceRepository @Inject constructor(
     }
 
     /**
-     * Locks the active session (wiping decrypted data & DEK from memory).
-     * If the user enabled biometric unlock, keeps biometric quick-unlock available.
+     * Locks the active session:
+     * - If 4-digit Quick PIN or Biometric unlock is enabled, engages the fast AppLockScreen
+     *   (keeping the long-term login alive while hiding & wiping financial data from memory).
+     * - Otherwise performs a full logout so tapping Lock always protects the user's data.
      */
     suspend fun lockCurrentSession() = opMutex.withLock {
-        wipeActiveSessionMemoryLocked(clearBiometricPointer = false)
+        val session = _activeUser.value
+        if (session != null && (session.quickPinEnabled || session.biometricEnabled)) {
+            engageQuickLockLocked()
+        } else {
+            wipeActiveSessionMemoryLocked(clearBiometricPointer = false, deletePersistedSession = true)
+        }
     }
 
     /**
-     * Fully signs out the current user: wipes DEK, caches, snapshot, and clears
-     * biometric quick-unlock pointer so the app returns to a completely blank login screen.
+     * Fully signs out the current user: deletes persisted long-term session, wipes DEK,
+     * caches, snapshot, and clears biometric quick-unlock pointer.
      */
     suspend fun logout() = opMutex.withLock {
-        wipeActiveSessionMemoryLocked(clearBiometricPointer = true)
+        _activeUser.value?.userId?.let { userId ->
+            runCatching { storageRepository.removeSmsSchedulesForUser(userId) }
+            runCatching { storageRepository.removeMessSmsQueueForUser(userId) }
+            runCatching { storageRepository.removePaymentRemindersForUser(userId) }
+        }
+        _paymentReminders.value = emptyList()
+        _autoBackupConfig.value = AutoBackupConfig()
+        wipeActiveSessionMemoryLocked(clearBiometricPointer = true, deletePersistedSession = true)
+    }
+
+    suspend fun unlockQuickSessionWithBiometric(): Result<Unit> = opMutex.withLock {
+        runCatching {
+            val session = _activeUser.value ?: error("No active session.")
+            if (!session.biometricEnabled) error("Biometric unlock is not enabled for this account.")
+            loadSnapshotLocked().getOrThrow()
+            _isQuickLocked.value = false
+            _isLocked.value = false
+        }
+    }
+
+    private suspend fun engageQuickLockLocked() {
+        _isQuickLocked.value = true
+        _isLocked.value = true
+        _privacyMasked.value = false
+        storageRepository.clearInMemoryCache()
+        _snapshot.value = FinanceSnapshot()
     }
 
     suspend fun setAccountBiometricEnabled(enabled: Boolean): Result<Unit> = opMutex.withLock {
@@ -342,7 +480,9 @@ class FinanceRepository @Inject constructor(
 
     private suspend fun attachAuthenticatedSessionLocked(
         record: UserAccountRecord,
-        dekBytes: ByteArray
+        dekBytes: ByteArray,
+        persistLongTermSession: Boolean = true,
+        startQuickLocked: Boolean = false
     ) {
         activeDekProvider?.wipe()
         val provider = ActiveDekKeyProvider(dekBytes)
@@ -353,17 +493,35 @@ class FinanceRepository @Inject constructor(
         activeDekProvider = provider
         activeScopedStorage = scopedStorage
         storageRepository.attachUserVault(scopedStorage)
+
+        // Persist Keystore-encrypted long-term session bound to the current phone boot count.
+        if (persistLongTermSession) {
+            val boot = bootStateProvider.currentBootSnapshot()
+            storageRepository.savePersistedSession(
+                PersistedSessionRecord(
+                    userId = record.userId,
+                    bootCount = boot.bootCount,
+                    bootEpochApproxMs = boot.bootEpochApproxMs,
+                    dekBase64 = Base64.getEncoder().encodeToString(dekBytes),
+                    createdAtIso = DateTimeUtils.nowUtcIso()
+                )
+            )
+        }
+
         _activeUser.value = ActiveUserSession(
             userId = record.userId,
             displayName = record.displayName,
             maskedPhone = record.maskedPhone,
             biometricEnabled = record.biometricEnabled,
+            quickPinEnabled = record.quickPinEnabled,
             createdAt = record.createdAt,
             lastLoginAt = record.lastLoginAt
         )
         _isAuthenticated.value = true
-        _isLocked.value = false
-        _pinEnabled.value = true
+        _isQuickLocked.value = startQuickLocked
+        _isLocked.value = startQuickLocked
+        _quickPinEnabled.value = record.quickPinEnabled
+        _pinEnabled.value = record.quickPinEnabled
         if (record.biometricEnabled) {
             val registry = storageRepository.getUserRegistry()
             if (registry != null && registry.lastBiometricUserId != record.userId) {
@@ -378,7 +536,13 @@ class FinanceRepository @Inject constructor(
         }
     }
 
-    private suspend fun wipeActiveSessionMemoryLocked(clearBiometricPointer: Boolean) {
+    private suspend fun wipeActiveSessionMemoryLocked(
+        clearBiometricPointer: Boolean,
+        deletePersistedSession: Boolean = true
+    ) {
+        if (deletePersistedSession) {
+            runCatching { storageRepository.deletePersistedSession() }
+        }
         if (clearBiometricPointer) {
             val registry = runCatching { storageRepository.getUserRegistry() }.getOrNull()
             if (registry != null && registry.lastBiometricUserId != null) {
@@ -393,10 +557,17 @@ class FinanceRepository @Inject constructor(
         activeScopedStorage = null
         storageRepository.detachUserVault()
         _isAuthenticated.value = false
+        _isQuickLocked.value = false
         _isLocked.value = true
+        _quickPinEnabled.value = false
+        _pinEnabled.value = false
         _activeUser.value = null
         _privacyMasked.value = false
+        _visibility.value = PrivacyVisibilityState()
+        _paymentReminders.value = emptyList()
+        _autoBackupConfig.value = AutoBackupConfig()
         _snapshot.value = FinanceSnapshot()
+        _snapshotLoadError.value = null
         val globalTheme = runCatching { storageRepository.getGlobalThemeMode() }
             .getOrDefault(_settingsOnly.value.themeMode)
         _settingsOnly.value = AppSettings(themeMode = globalTheme)
@@ -446,93 +617,140 @@ class FinanceRepository @Inject constructor(
     )
 
     suspend fun unlockAndLoad(): Result<Unit> = opMutex.withLock {
-        _isLocked.value = false
-        loadSnapshotLocked()
+        val res = loadSnapshotLocked()
+        if (res.isSuccess) {
+            _isLocked.value = false
+        }
+        res
+    }
+
+    suspend fun ensureSnapshotLoaded(): Result<Unit> = opMutex.withLock {
+        if (!_isAuthenticated.value || _isQuickLocked.value || _snapshot.value.isLoaded) {
+            Result.success(Unit)
+        } else {
+            loadSnapshotLocked()
+        }
     }
 
     suspend fun reloadAll(): Result<Unit> = opMutex.withLock {
         loadSnapshotLocked()
     }
 
-    private suspend fun loadSnapshotLocked(): Result<Unit> = runCatching {
-        val targetStorage = activeScopedStorage ?: secureFileStorage
-        val report = recoveryManager.runHealthCheck(targetStorage)
-        _healthReport.value = report
-        if (report.keyLostWithExistingData) {
-            error("Encryption key is unavailable. Please restore from an encrypted backup.")
-        }
-        if (report.hasIssues) {
-            // Do NOT silently overwrite corrupted files; let UI show recovery screen.
-            val settings = runCatching { storageRepository.getSettings() }.getOrDefault(AppSettings())
-            _settingsOnly.value = settings
-            return@runCatching
-        }
+    private suspend fun loadSnapshotLocked(): Result<Unit> {
+        val res = runCatching {
+            val targetStorage = activeScopedStorage ?: secureFileStorage
+            val report = recoveryManager.runHealthCheck(targetStorage)
+            _healthReport.value = report
+            if (report.keyLostWithExistingData) {
+                error("Encryption key is unavailable. Please restore from an encrypted backup.")
+            }
+            if (report.hasIssues) {
+                // Do NOT silently overwrite corrupted files; let UI show recovery screen.
+                val settings = runCatching { storageRepository.getSettings() }.getOrDefault(AppSettings())
+                _settingsOnly.value = settings
+                return@runCatching
+            }
 
-        val now = DateTimeUtils.nowUtcIso()
-        var settings = storageRepository.getSettings()
-        var categories = storageRepository.getCategories()
+            val now = DateTimeUtils.nowUtcIso()
+            var settings = storageRepository.getSettings()
+            var categories = storageRepository.getCategories()
 
-        // Seed default structural categories only once on a fresh install / new user vault.
-        if (!settings.seededDefaultCategories && categories.isEmpty()) {
-            categories = DefaultCatalog.defaultCategories(now)
-            storageRepository.saveCategories(categories)
-            val preLoginTheme = runCatching { storageRepository.getGlobalThemeMode() }
-                .getOrDefault(_settingsOnly.value.themeMode)
-            settings = settings.copy(
-                themeMode = preLoginTheme,
-                seededDefaultCategories = true,
-                updatedAt = now
+            // Seed default structural categories only once on a fresh install / new user vault.
+            if (!settings.seededDefaultCategories && categories.isEmpty()) {
+                categories = DefaultCatalog.defaultCategories(now)
+                storageRepository.saveCategories(categories)
+                val preLoginTheme = runCatching { storageRepository.getGlobalThemeMode() }
+                    .getOrDefault(_settingsOnly.value.themeMode)
+                settings = settings.copy(
+                    themeMode = preLoginTheme,
+                    seededDefaultCategories = true,
+                    updatedAt = now
+                )
+                storageRepository.saveSettings(settings)
+            } else {
+                // One-time safe upgrade so existing default categories gain distinct vibrant colors.
+                val defaultCats = categories.filter { it.isDefault }
+                if (defaultCats.isNotEmpty() && defaultCats.map { it.color }.distinct().size < defaultCats.size) {
+                    val upgraded = categories.map { cat ->
+                        val vivid = DefaultCatalog.defaultCategoryColorMap[cat.categoryId]
+                        if (cat.isDefault && vivid != null) cat.copy(color = vivid, updatedAt = now) else cat
+                    }
+                    if (upgraded != categories) {
+                        categories = upgraded
+                        storageRepository.saveCategories(categories)
+                    }
+                }
+            }
+
+            val rawAccounts = storageRepository.getAccounts()
+            var transactions = storageRepository.getAllTransactions()
+            val autoAppliedAccounts = processDueAutoMonthlyDepositsLocked(rawAccounts, transactions, LocalDate.now())
+            if (autoAppliedAccounts != null) {
+                transactions = storageRepository.getAllTransactions()
+            }
+            val friendLoans = syncFriendSmsStatusesLocked(storageRepository.getFriendLoans())
+            val messData = syncMessSmsStatusesLocked(storageRepository.getMessData())
+            val accounts = FinancialCalculator.recomputeAccountBalances(
+                autoAppliedAccounts ?: rawAccounts,
+                transactions,
+                friendLoans
             )
-            storageRepository.saveSettings(settings)
-        }
+            val budgets = storageRepository.getBudgets()
+            val goals = storageRepository.getSavingsGoals()
+            val recurring = storageRepository.getRecurringTransactions()
+            val existingPending = storageRepository.getPendingRecurring()
 
-        val rawAccounts = storageRepository.getAccounts()
-        var transactions = storageRepository.getAllTransactions()
-        val autoAppliedAccounts = processDueAutoMonthlyDepositsLocked(rawAccounts, transactions, LocalDate.now())
-        if (autoAppliedAccounts != null) {
-            transactions = storageRepository.getAllTransactions()
-        }
-        val accounts = FinancialCalculator.recomputeAccountBalances(
-            autoAppliedAccounts ?: rawAccounts,
-            transactions
-        )
-        val budgets = storageRepository.getBudgets()
-        val goals = storageRepository.getSavingsGoals()
-        val recurring = storageRepository.getRecurringTransactions()
-        val existingPending = storageRepository.getPendingRecurring()
+            // Compute any due recurring occurrences idempotently for user review.
+            val updatedPending = RecurringScheduleEngine.computeDuePendingOccurrences(
+                rules = recurring,
+                existingTransactions = transactions,
+                existingPending = existingPending,
+                asOfDate = LocalDate.now()
+            )
+            if (updatedPending.size != existingPending.size) {
+                storageRepository.savePendingRecurring(updatedPending)
+            }
 
-        // Compute any due recurring occurrences idempotently for user review.
-        val updatedPending = RecurringScheduleEngine.computeDuePendingOccurrences(
-            rules = recurring,
-            existingTransactions = transactions,
-            existingPending = existingPending,
-            asOfDate = LocalDate.now()
-        )
-        if (updatedPending.size != existingPending.size) {
-            storageRepository.savePendingRecurring(updatedPending)
+            _settingsOnly.value = settings
+            _privacyMasked.value = settings.hideBalanceOnLaunch
+            _visibility.value = PrivacyVisibilityState.fromSettings(settings)
+            val reminders = runCatching { storageRepository.getVaultPaymentReminders() }.getOrDefault(emptyList())
+            _paymentReminders.value = reminders
+            _autoBackupConfig.value = runCatching { storageRepository.getAutoBackupConfig() }.getOrDefault(AutoBackupConfig())
+            _activeUser.value?.userId?.let { uid ->
+                runCatching { storageRepository.syncPaymentRemindersQueueForUser(uid, reminders) }
+            }
+            _snapshot.value = FinanceSnapshot(
+                accounts = accounts,
+                categories = categories,
+                transactions = transactions,
+                budgets = budgets,
+                savingsGoals = goals,
+                recurringTransactions = recurring,
+                pendingRecurring = updatedPending,
+                friendLoans = friendLoans,
+                messData = messData,
+                settings = settings,
+                isLoaded = true
+            )
+            _snapshotLoadError.value = null
+            _autoBackupVersion.value = _autoBackupVersion.value + 1L
         }
-
-        _settingsOnly.value = settings
-        _privacyMasked.value = settings.hideBalanceOnLaunch
-        _snapshot.value = FinanceSnapshot(
-            accounts = accounts,
-            categories = categories,
-            transactions = transactions,
-            budgets = budgets,
-            savingsGoals = goals,
-            recurringTransactions = recurring,
-            pendingRecurring = updatedPending,
-            settings = settings,
-            isLoaded = true
-        )
+        res.onFailure { err ->
+            _snapshotLoadError.value = err.message ?: "Failed to load encrypted financial records."
+        }
+        return res
     }
 
     suspend fun clearSensitiveMemoryOnLock() = opMutex.withLock {
-        wipeActiveSessionMemoryLocked(clearBiometricPointer = false)
+        val session = _activeUser.value
+        if (session != null && (session.quickPinEnabled || session.biometricEnabled)) {
+            engageQuickLockLocked()
+        }
     }
 
     fun markAppBackgrounded() {
-        if (_isAuthenticated.value) {
+        if (_isAuthenticated.value && !_isQuickLocked.value) {
             _lastBackgroundEpochMs.value = System.currentTimeMillis()
         }
     }
@@ -540,7 +758,10 @@ class FinanceRepository @Inject constructor(
     suspend fun onAppForegrounded() {
         val bgTime = _lastBackgroundEpochMs.value ?: return
         _lastBackgroundEpochMs.value = null
-        if (!_isAuthenticated.value) return
+        val session = _activeUser.value ?: return
+        if (!_isAuthenticated.value || _isQuickLocked.value) return
+        // NEVER log out automatically! Only engage 4-digit PIN / Biometric quick lock if enabled.
+        if (!session.quickPinEnabled && !session.biometricEnabled) return
         val timeoutSec = _settingsOnly.value.autoLockTimeout.seconds
         if (timeoutSec < 0) return // NEVER
         val elapsedMs = System.currentTimeMillis() - bgTime
@@ -550,7 +771,154 @@ class FinanceRepository @Inject constructor(
     }
 
     fun togglePrivacyMask() {
-        _privacyMasked.value = !_privacyMasked.value
+        val next = !_visibility.value.totalBalanceHidden
+        _visibility.value = _visibility.value.copy(totalBalanceHidden = next)
+        _privacyMasked.value = next
+    }
+
+    fun updateVisibility(transform: (PrivacyVisibilityState) -> PrivacyVisibilityState) {
+        val updated = transform(_visibility.value)
+        _visibility.value = updated
+        _privacyMasked.value = updated.totalBalanceHidden
+    }
+
+    fun toggleBanksSubtotalVisibility() = updateVisibility { it.copy(banksSubtotalHidden = !it.banksSubtotalHidden) }
+    fun toggleCashSubtotalVisibility() = updateVisibility { it.copy(cashSubtotalHidden = !it.cashSubtotalHidden) }
+    fun toggleIncomeSummaryVisibility() = updateVisibility { it.copy(incomeSummaryHidden = !it.incomeSummaryHidden) }
+    fun toggleExpenseSummaryVisibility() = updateVisibility { it.copy(expenseSummaryHidden = !it.expenseSummaryHidden) }
+    fun toggleSavingsSummaryVisibility() = updateVisibility { it.copy(savingsSummaryHidden = !it.savingsSummaryHidden) }
+    fun toggleBudgetsVisibility() = updateVisibility { it.copy(budgetsHidden = !it.budgetsHidden) }
+    fun toggleReportsVisibility() = updateVisibility { it.copy(reportsHidden = !it.reportsHidden) }
+    fun toggleGoalsVisibility() = updateVisibility { it.copy(goalsHidden = !it.goalsHidden) }
+    fun toggleRecurringVisibility() = updateVisibility { it.copy(recurringHidden = !it.recurringHidden) }
+    fun toggleFriendsTotalVisibility() = updateVisibility { it.copy(friendsTotalHidden = !it.friendsTotalHidden) }
+    fun toggleFriendsLentVisibility() = updateVisibility { it.copy(friendsLentHidden = !it.friendsLentHidden) }
+    fun toggleFriendsBorrowedVisibility() = updateVisibility { it.copy(friendsBorrowedHidden = !it.friendsBorrowedHidden) }
+    fun toggleMessVisibility() = updateVisibility { it.copy(messHidden = !it.messHidden) }
+
+    suspend fun toggleTransactionAmountVisibility(transactionId: String): Result<Unit> = opMutex.withLock {
+        runCatching {
+            val allTx = storageRepository.getAllTransactions()
+            val tx = allTx.find { it.transactionId == transactionId }
+                ?: throw IllegalArgumentException("Transaction not found.")
+            val updated = tx.copy(
+                isAmountHidden = !tx.isAmountHidden,
+                updatedAt = DateTimeUtils.nowUtcIso()
+            )
+            storageRepository.upsertTransaction(updated)
+            refreshSnapshotLocked()
+        }
+    }
+
+    suspend fun setAllTransactionsVisibility(type: TransactionType?, hidden: Boolean): Result<Int> = opMutex.withLock {
+        runCatching {
+            val allTx = storageRepository.getAllTransactions()
+            val now = DateTimeUtils.nowUtcIso()
+            val byMonth = allTx.groupBy { DateTimeUtils.monthShardKey(it.transactionDate) }
+            var changed = 0
+            for ((monthKey, list) in byMonth) {
+                if (monthKey == null) continue
+                var monthChanged = false
+                val updatedList = list.map { tx ->
+                    if ((type == null || tx.transactionType == type) && tx.isAmountHidden != hidden) {
+                        monthChanged = true
+                        changed++
+                        tx.copy(isAmountHidden = hidden, updatedAt = now)
+                    } else tx
+                }
+                if (monthChanged) {
+                    storageRepository.saveTransactionsForMonth(monthKey, updatedList)
+                }
+            }
+            if (changed > 0) refreshSnapshotLocked()
+            changed
+        }
+    }
+
+    suspend fun toggleFriendLoanAmountVisibility(loanId: String): Result<Unit> = opMutex.withLock {
+        runCatching {
+            val loans = storageRepository.getFriendLoans()
+            val updated = loans.map {
+                if (it.loanId == loanId) it.copy(isAmountHidden = !it.isAmountHidden, updatedAt = DateTimeUtils.nowUtcIso()) else it
+            }
+            storageRepository.saveFriendLoans(updated)
+            refreshSnapshotLocked()
+        }
+    }
+
+    suspend fun updateDefaultFriendsHidden(hidden: Boolean): Result<Unit> = opMutex.withLock {
+        runCatching {
+            val current = storageRepository.getSettings()
+            val updatedSettings = current.copy(hideFriendsByDefault = hidden, updatedAt = DateTimeUtils.nowUtcIso())
+            storageRepository.saveSettings(updatedSettings)
+            _settingsOnly.value = updatedSettings
+            val now = DateTimeUtils.nowUtcIso()
+            val loans = storageRepository.getFriendLoans()
+            if (loans.any { it.isAmountHidden != hidden }) {
+                storageRepository.saveFriendLoans(loans.map { it.copy(isAmountHidden = hidden, updatedAt = now) })
+            }
+            _visibility.value = _visibility.value.copy(
+                friendsTotalHidden = hidden,
+                friendsLentHidden = hidden,
+                friendsBorrowedHidden = hidden
+            )
+            refreshSnapshotLocked(settingsOverride = updatedSettings)
+        }
+    }
+
+    suspend fun updateDefaultBankAmountsHidden(hidden: Boolean): Result<Unit> = opMutex.withLock {
+        runCatching {
+            val current = storageRepository.getSettings()
+            val allIds = storageRepository.getAccounts().map { it.accountId }
+            val updated = current.copy(
+                hideBanksByDefault = hidden,
+                hiddenAccountIds = if (hidden) allIds else emptyList(),
+                updatedAt = DateTimeUtils.nowUtcIso()
+            )
+            storageRepository.saveSettings(updated)
+            _settingsOnly.value = updated
+            _visibility.value = _visibility.value.copy(
+                banksSubtotalHidden = hidden,
+                cashSubtotalHidden = hidden
+            )
+            if (_snapshot.value.isLoaded) {
+                _snapshot.value = _snapshot.value.copy(settings = updated)
+            }
+        }
+    }
+
+    suspend fun updateDefaultTransactionHistoryHidden(
+        type: TransactionType,
+        hidden: Boolean
+    ): Result<Unit> = opMutex.withLock {
+        runCatching {
+            val current = storageRepository.getSettings()
+            val updated = when (type) {
+                TransactionType.EXPENSE -> current.copy(hideExpenseHistoryByDefault = hidden)
+                TransactionType.INCOME -> current.copy(hideIncomeHistoryByDefault = hidden)
+                TransactionType.TRANSFER -> current.copy(hideTransferHistoryByDefault = hidden)
+            }.copy(updatedAt = DateTimeUtils.nowUtcIso())
+            storageRepository.saveSettings(updated)
+            _settingsOnly.value = updated
+            // Apply to existing transactions of that type as well so the toggle matches immediately.
+            val allTx = storageRepository.getAllTransactions()
+            val now = DateTimeUtils.nowUtcIso()
+            val byMonth = allTx.groupBy { DateTimeUtils.monthShardKey(it.transactionDate) }
+            for ((monthKey, list) in byMonth) {
+                if (monthKey == null) continue
+                var monthChanged = false
+                val updatedList = list.map { tx ->
+                    if (tx.transactionType == type && tx.isAmountHidden != hidden) {
+                        monthChanged = true
+                        tx.copy(isAmountHidden = hidden, updatedAt = now)
+                    } else tx
+                }
+                if (monthChanged) {
+                    storageRepository.saveTransactionsForMonth(monthKey, updatedList)
+                }
+            }
+            refreshSnapshotLocked(settingsOverride = updated)
+        }
     }
 
     suspend fun toggleAccountBalanceVisibility(accountId: String): Result<Unit> = opMutex.withLock {
@@ -576,11 +944,27 @@ class FinanceRepository @Inject constructor(
 
     suspend fun getAuthConfig(): AuthConfig = storageRepository.getAuthConfig()
 
-    suspend fun setupPin(pin: CharArray): Result<Unit> = runCatching {
-        val config = authManager.createPinConfig(pin)
-        storageRepository.saveAuthConfig(config)
-        _pinEnabled.value = true
-        _isLocked.value = false
+    suspend fun setupPin(pin: CharArray): Result<Unit> = opMutex.withLock {
+        runCatching {
+            val session = _activeUser.value ?: error("Sign in before setting up a Quick PIN.")
+            val config = authManager.createPinConfig(pin)
+            storageRepository.saveAuthConfig(config)
+            val registry = storageRepository.getUserRegistry()
+            if (registry != null) {
+                val updatedRegistry = registry.copy(
+                    users = registry.users.map {
+                        if (it.userId == session.userId) it.copy(quickPinEnabled = true) else it
+                    },
+                    updatedAt = DateTimeUtils.nowUtcIso()
+                )
+                storageRepository.saveUserRegistry(updatedRegistry)
+            }
+            _activeUser.value = session.copy(quickPinEnabled = true)
+            _quickPinEnabled.value = true
+            _pinEnabled.value = true
+            _isQuickLocked.value = false
+            _isLocked.value = false
+        }
     }
 
     suspend fun verifyPin(pin: CharArray): PinVerifyResult {
@@ -590,7 +974,14 @@ class FinanceRepository @Inject constructor(
             storageRepository.saveAuthConfig(updated)
         }
         if (result is PinVerifyResult.Success) {
-            unlockAndLoad()
+            opMutex.withLock {
+                // Load encrypted snapshot BEFORE exposing the Dashboard so UI never flashes/strands unloaded.
+                val loadResult = loadSnapshotLocked()
+                if (loadResult.isSuccess || _healthReport.value?.hasIssues == true) {
+                    _isQuickLocked.value = false
+                    _isLocked.value = false
+                }
+            }
         }
         return result
     }
@@ -604,19 +995,27 @@ class FinanceRepository @Inject constructor(
         return result
     }
 
-    suspend fun disablePin(): Result<Unit> = runCatching {
-        val updated = authManager.disablePin()
-        storageRepository.saveAuthConfig(updated)
-        val settings = storageRepository.getSettings().copy(
-            biometricEnabled = false,
-            balanceVisibilityLocked = false,
-            updatedAt = DateTimeUtils.nowUtcIso()
-        )
-        storageRepository.saveSettings(settings)
-        _pinEnabled.value = false
-        _isLocked.value = false
-        _settingsOnly.value = settings
-        _snapshot.value = _snapshot.value.copy(settings = settings)
+    suspend fun disablePin(): Result<Unit> = opMutex.withLock {
+        runCatching {
+            val session = _activeUser.value ?: error("Not signed in.")
+            val updated = authManager.disablePin()
+            storageRepository.saveAuthConfig(updated)
+            val registry = storageRepository.getUserRegistry()
+            if (registry != null) {
+                val updatedRegistry = registry.copy(
+                    users = registry.users.map {
+                        if (it.userId == session.userId) it.copy(quickPinEnabled = false) else it
+                    },
+                    updatedAt = DateTimeUtils.nowUtcIso()
+                )
+                storageRepository.saveUserRegistry(updatedRegistry)
+            }
+            _activeUser.value = session.copy(quickPinEnabled = false)
+            _quickPinEnabled.value = false
+            _pinEnabled.value = false
+            _isQuickLocked.value = false
+            _isLocked.value = false
+        }
     }
 
     suspend fun remainingLockoutSeconds(): Long {
@@ -660,6 +1059,47 @@ class FinanceRepository @Inject constructor(
 
     // --- Accounts ---
 
+    private fun normalizeAccountName(name: String): String =
+        name.trim().lowercase().replace(Regex("\\s+"), " ")
+
+    private fun accountKindGroup(type: AccountType): String =
+        if (type == AccountType.CREDIT_CARD) "CARD" else "BANK"
+
+    private fun validateUniqueAccount(
+        existing: List<Account>,
+        trimmedName: String,
+        type: AccountType,
+        bankCode: String?,
+        excludeAccountId: String? = null
+    ) {
+        val normName = normalizeAccountName(trimmedName)
+        val nameConflict = existing.find {
+            it.accountId != excludeAccountId && normalizeAccountName(it.accountName) == normName
+        }
+        require(nameConflict == null) {
+            "An account named '$trimmedName' already exists. Names must be different."
+        }
+        if (bankCode != null && bankCode != "cash") {
+            val group = accountKindGroup(type)
+            val bankConflict = existing.find {
+                it.accountId != excludeAccountId &&
+                    it.bankCode?.equals(bankCode, ignoreCase = true) == true &&
+                    accountKindGroup(it.accountType) == group
+            }
+            if (bankConflict != null) {
+                if (group == "CARD") {
+                    throw IllegalArgumentException(
+                        "A Credit Card for this bank ('${bankConflict.accountName}') already exists. Please use a different card/bank entry."
+                    )
+                } else {
+                    throw IllegalArgumentException(
+                        "'${bankConflict.accountName}' is already added. To add its Credit Card, choose 'Credit Card' as account type with a distinct name."
+                    )
+                }
+            }
+        }
+    }
+
     suspend fun createAccount(
         name: String,
         type: AccountType,
@@ -674,6 +1114,8 @@ class FinanceRepository @Inject constructor(
         runCatching {
             val trimmed = name.trim()
             require(trimmed.isNotEmpty()) { "Account / bank name is required." }
+            val existing = storageRepository.getAccounts()
+            validateUniqueAccount(existing, trimmed, type, bankCode)
             if (autoDepositEnabled) {
                 require(autoMonthlyDepositMinorUnits != null && autoMonthlyDepositMinorUnits > 0L) {
                     "Auto monthly deposit amount must be greater than zero."
@@ -700,11 +1142,22 @@ class FinanceRepository @Inject constructor(
                 autoMonthlyDepositDay = if (autoDepositEnabled) autoMonthlyDepositDay else null,
                 lastAutoDepositMonth = null
             )
-            var updatedList = storageRepository.getAccounts() + account
+            var updatedList = existing + account
             storageRepository.saveAccounts(updatedList)
             var settings = storageRepository.getSettings()
+            var settingsChanged = false
             if (settings.defaultAccountId == null) {
                 settings = settings.copy(defaultAccountId = account.accountId, updatedAt = now)
+                settingsChanged = true
+            }
+            if (settings.hideBanksByDefault && account.accountId !in settings.hiddenAccountIds) {
+                settings = settings.copy(
+                    hiddenAccountIds = settings.hiddenAccountIds + account.accountId,
+                    updatedAt = now
+                )
+                settingsChanged = true
+            }
+            if (settingsChanged) {
                 storageRepository.saveSettings(settings)
                 _settingsOnly.value = settings
             }
@@ -733,6 +1186,13 @@ class FinanceRepository @Inject constructor(
             val existing = storageRepository.getAccounts()
             val target = existing.find { it.accountId == accountId }
                 ?: error("Account not found.")
+            validateUniqueAccount(
+                existing = existing,
+                trimmedName = trimmed,
+                type = type,
+                bankCode = bankCode ?: target.bankCode,
+                excludeAccountId = accountId
+            )
             val nextAutoEnabled = autoDepositEnabled ?: target.autoDepositEnabled
             val nextAutoAmount = if (autoDepositEnabled != null) autoMonthlyDepositMinorUnits else target.autoMonthlyDepositMinorUnits
             val nextAutoDay = if (autoDepositEnabled != null) autoMonthlyDepositDay else target.autoMonthlyDepositDay
@@ -824,9 +1284,9 @@ class FinanceRepository @Inject constructor(
             require(sourceAccountId != destinationAccountId) { "Source and destination must be different." }
             val accounts = storageRepository.getAccounts()
             val src = accounts.find { it.accountId == sourceAccountId && it.isActive }
-                ?: throw IllegalArgumentException("Source account not found or archived.")
+                ?: throw IllegalArgumentException("Source account not found or deactivated.")
             val dst = accounts.find { it.accountId == destinationAccountId && it.isActive }
-                ?: throw IllegalArgumentException("Destination account not found or archived.")
+                ?: throw IllegalArgumentException("Destination account not found or deactivated.")
             val now = DateTimeUtils.nowUtcIso()
             val today = DateTimeUtils.todayIso()
             val directionLabel = when {
@@ -955,6 +1415,89 @@ class FinanceRepository @Inject constructor(
         }
     }
 
+    /**
+     * Counts all transactions, loans/repayments, and recurring rules referencing [accountId].
+     */
+    fun countLinkedRecordsForAccount(accountId: String): Int {
+        val snap = _snapshot.value
+        val txCount = snap.transactions.count {
+            it.accountId == accountId || it.destinationAccountId == accountId
+        }
+        val loanCount = snap.friendLoans.count { loan ->
+            loan.accountId == accountId || loan.payments.any { it.accountId == accountId }
+        }
+        val recCount = snap.recurringTransactions.count {
+            it.accountId == accountId || it.destinationAccountId == accountId
+        }
+        return txCount + loanCount + recCount
+    }
+
+    /**
+     * Resets an account's opening / added money amount to zero (0) without deleting history.
+     */
+    suspend fun resetAccountOpeningBalance(accountId: String): Result<Unit> = opMutex.withLock {
+        runCatching {
+            val existing = storageRepository.getAccounts()
+            if (existing.none { it.accountId == accountId }) error("Account not found.")
+            val updated = existing.map {
+                if (it.accountId == accountId) {
+                    it.copy(openingBalanceMinorUnits = 0L, updatedAt = DateTimeUtils.nowUtcIso())
+                } else it
+            }
+            storageRepository.saveAccounts(updated)
+            persistRecomputedBalancesLocked()
+            refreshSnapshotLocked()
+        }
+    }
+
+    /**
+     * Safely deletes an unreferenced bank/cash/credit card account and cleans up settings references.
+     * Blocks deletion when linked transactions, loans, or recurring rules exist so balances stay exact.
+     */
+    suspend fun deleteAccount(accountId: String): Result<Unit> = opMutex.withLock {
+        runCatching {
+            val existing = storageRepository.getAccounts()
+            val target = existing.find { it.accountId == accountId }
+                ?: error("Account not found.")
+            val allTx = storageRepository.getAllTransactions()
+            val txCount = allTx.count {
+                it.accountId == accountId || it.destinationAccountId == accountId
+            }
+            val loans = storageRepository.getFriendLoans()
+            val loanCount = loans.count { loan ->
+                loan.accountId == accountId || loan.payments.any { it.accountId == accountId }
+            }
+            val rec = storageRepository.getRecurringTransactions()
+            val recCount = rec.count {
+                it.accountId == accountId || it.destinationAccountId == accountId
+            }
+            val totalLinked = txCount + loanCount + recCount
+            if (totalLinked > 0) {
+                throw IllegalStateException(
+                    "'${target.accountName}' has $totalLinked linked record(s). Deactivate it to keep history accurate, or reset its added money to ₹0."
+                )
+            }
+            val remaining = existing.filterNot { it.accountId == accountId }
+            storageRepository.saveAccounts(remaining)
+
+            val settings = storageRepository.getSettings()
+            val newHidden = settings.hiddenAccountIds.filterNot { it == accountId }
+            val newDefault = if (settings.defaultAccountId == accountId) remaining.firstOrNull { it.isActive }?.accountId else settings.defaultAccountId
+            if (newHidden.size != settings.hiddenAccountIds.size || newDefault != settings.defaultAccountId) {
+                val updatedSettings = settings.copy(
+                    hiddenAccountIds = newHidden,
+                    defaultAccountId = newDefault,
+                    updatedAt = DateTimeUtils.nowUtcIso()
+                )
+                storageRepository.saveSettings(updatedSettings)
+                _settingsOnly.value = updatedSettings
+                refreshSnapshotLocked(settingsOverride = updatedSettings)
+            } else {
+                refreshSnapshotLocked()
+            }
+        }
+    }
+
     // --- Transactions ---
 
     suspend fun saveTransaction(
@@ -973,6 +1516,7 @@ class FinanceRepository @Inject constructor(
         recurringOccurrenceDate: String? = null,
         isRefundOrReversal: Boolean = false,
         reversalOfTransactionId: String? = null,
+        isAmountHidden: Boolean? = null,
         allowRapidDuplicate: Boolean = false
     ): Result<Transaction> = opMutex.withLock {
         runCatching {
@@ -1012,8 +1556,14 @@ class FinanceRepository @Inject constructor(
             }
 
             val now = DateTimeUtils.nowUtcIso()
+            val settings = storageRepository.getSettings()
             val existingTx = existingId?.let { id -> allTx.find { it.transactionId == id } }
             val previousMonthKey = existingTx?.let { DateTimeUtils.monthShardKey(it.transactionDate) }
+            val defaultHiddenForType = when (type) {
+                TransactionType.EXPENSE -> settings.hideExpenseHistoryByDefault
+                TransactionType.INCOME -> settings.hideIncomeHistoryByDefault
+                TransactionType.TRANSFER -> settings.hideTransferHistoryByDefault
+            }
 
             val tx = Transaction(
                 transactionId = existingId ?: "tx_${UUID.randomUUID()}",
@@ -1032,7 +1582,8 @@ class FinanceRepository @Inject constructor(
                 recurringSourceId = recurringSourceId ?: existingTx?.recurringSourceId,
                 recurringOccurrenceDate = recurringOccurrenceDate ?: existingTx?.recurringOccurrenceDate,
                 isRefundOrReversal = isRefundOrReversal || (existingTx?.isRefundOrReversal ?: false),
-                reversalOfTransactionId = reversalOfTransactionId ?: existingTx?.reversalOfTransactionId
+                reversalOfTransactionId = reversalOfTransactionId ?: existingTx?.reversalOfTransactionId,
+                isAmountHidden = isAmountHidden ?: existingTx?.isAmountHidden ?: defaultHiddenForType
             )
 
             storageRepository.upsertTransaction(tx, previousMonthKey = previousMonthKey)
@@ -1400,7 +1951,7 @@ class FinanceRepository @Inject constructor(
         // Closed/locked per-user vaults are encrypted with the user's DEK and cannot be decrypted
         // while logged out. Due recurring items are checked immediately upon authenticated login.
         val scoped = activeScopedStorage ?: return@withLock 0
-        if (!scoped.encryptionManager.hasKey() || !_isAuthenticated.value) return@withLock 0
+        if (!scoped.encryptionManager.hasKey() || !_isAuthenticated.value || _isQuickLocked.value) return@withLock 0
         val before = storageRepository.getPendingRecurring().size
         syncPendingRecurringLocked()
         val after = storageRepository.getPendingRecurring().size
@@ -1510,10 +2061,176 @@ class FinanceRepository @Inject constructor(
                 runCatching { storageRepository.saveGlobalThemeMode(updated.themeMode) }
             }
             _settingsOnly.value = updated
+            // Keep live section visibility synced immediately when a default changes in Settings.
+            val prevVis = _visibility.value
+            _visibility.value = prevVis.copy(
+                totalBalanceHidden = if (updated.hideBalanceOnLaunch != current.hideBalanceOnLaunch) updated.hideBalanceOnLaunch else prevVis.totalBalanceHidden,
+                incomeSummaryHidden = if (updated.hideIncomeByDefault != current.hideIncomeByDefault) updated.hideIncomeByDefault else prevVis.incomeSummaryHidden,
+                expenseSummaryHidden = if (updated.hideExpenseByDefault != current.hideExpenseByDefault) updated.hideExpenseByDefault else prevVis.expenseSummaryHidden,
+                savingsSummaryHidden = if (updated.hideSavingsByDefault != current.hideSavingsByDefault) updated.hideSavingsByDefault else prevVis.savingsSummaryHidden,
+                budgetsHidden = if (updated.hideBudgetsByDefault != current.hideBudgetsByDefault) updated.hideBudgetsByDefault else prevVis.budgetsHidden,
+                reportsHidden = if (updated.hideReportsByDefault != current.hideReportsByDefault) updated.hideReportsByDefault else prevVis.reportsHidden,
+                goalsHidden = if (updated.hideGoalsByDefault != current.hideGoalsByDefault) updated.hideGoalsByDefault else prevVis.goalsHidden,
+                recurringHidden = if (updated.hideRecurringByDefault != current.hideRecurringByDefault) updated.hideRecurringByDefault else prevVis.recurringHidden,
+                friendsTotalHidden = if (updated.hideFriendsByDefault != current.hideFriendsByDefault) updated.hideFriendsByDefault else prevVis.friendsTotalHidden,
+                friendsLentHidden = if (updated.hideFriendsByDefault != current.hideFriendsByDefault) updated.hideFriendsByDefault else prevVis.friendsLentHidden,
+                friendsBorrowedHidden = if (updated.hideFriendsByDefault != current.hideFriendsByDefault) updated.hideFriendsByDefault else prevVis.friendsBorrowedHidden,
+                messHidden = if (updated.hideMessByDefault != current.hideMessByDefault) updated.hideMessByDefault else prevVis.messHidden
+            )
+            _privacyMasked.value = _visibility.value.totalBalanceHidden
             if (_snapshot.value.isLoaded) {
                 _snapshot.value = _snapshot.value.copy(settings = updated)
             }
             updated
+        }
+    }
+
+    // --- Local Notification Payment Reminders (100% offline, encrypted) ---
+
+    suspend fun savePaymentReminder(
+        existingId: String? = null,
+        title: String,
+        amountMinorUnits: Long?,
+        dueDate: String,
+        notifyTime: String = "09:00",
+        note: String? = null,
+        linkedType: String = "CUSTOM",
+        linkedId: String? = null
+    ): Result<PaymentReminder> = opMutex.withLock {
+        runCatching {
+            val cleanTitle = title.trim()
+            require(cleanTitle.isNotEmpty()) { "Enter a reminder title." }
+            require(DateTimeUtils.parseLocalDate(dueDate) != null) { "Pick a valid reminder date." }
+            val now = DateTimeUtils.nowUtcIso()
+            val uid = _activeUser.value?.userId.orEmpty()
+            val current = storageRepository.getVaultPaymentReminders()
+            val old = existingId?.let { id -> current.find { it.reminderId == id } }
+                ?: linkedId?.let { lid -> current.find { it.linkedId == lid && it.linkedType == linkedType } }
+            val reminder = PaymentReminder(
+                reminderId = old?.reminderId ?: "rem_${UUID.randomUUID()}",
+                userId = uid,
+                title = cleanTitle,
+                amountMinorUnits = amountMinorUnits?.takeIf { it > 0L },
+                dueDate = dueDate,
+                notifyTime = notifyTime.ifBlank { "09:00" },
+                note = note?.trim()?.takeIf { it.isNotEmpty() },
+                linkedType = linkedType,
+                linkedId = linkedId,
+                isDone = false,
+                notifiedDate = if (old?.dueDate == dueDate) old.notifiedDate else null,
+                createdAt = old?.createdAt ?: now,
+                updatedAt = now
+            )
+            val updated = if (old != null) {
+                current.map { if (it.reminderId == old.reminderId) reminder else it }
+            } else {
+                current + reminder
+            }.sortedBy { it.dueDate }
+            storageRepository.saveVaultPaymentReminders(updated)
+            _paymentReminders.value = updated
+            if (uid.isNotEmpty()) {
+                storageRepository.syncPaymentRemindersQueueForUser(uid, updated)
+            }
+            _autoBackupVersion.value = _autoBackupVersion.value + 1L
+            reminder
+        }
+    }
+
+    suspend fun setPaymentReminderDone(reminderId: String, done: Boolean): Result<PaymentReminder> = opMutex.withLock {
+        runCatching {
+            val current = storageRepository.getVaultPaymentReminders()
+            val target = current.find { it.reminderId == reminderId } ?: error("Reminder not found.")
+            val next = target.copy(isDone = done, updatedAt = DateTimeUtils.nowUtcIso())
+            val updated = current.map { if (it.reminderId == reminderId) next else it }
+            storageRepository.saveVaultPaymentReminders(updated)
+            _paymentReminders.value = updated
+            _activeUser.value?.userId?.let { uid ->
+                storageRepository.syncPaymentRemindersQueueForUser(uid, updated)
+            }
+            _autoBackupVersion.value = _autoBackupVersion.value + 1L
+            next
+        }
+    }
+
+    suspend fun deletePaymentReminder(reminderId: String): Result<Unit> = opMutex.withLock {
+        runCatching {
+            val current = storageRepository.getVaultPaymentReminders()
+            val updated = current.filterNot { it.reminderId == reminderId }
+            storageRepository.saveVaultPaymentReminders(updated)
+            _paymentReminders.value = updated
+            _activeUser.value?.userId?.let { uid ->
+                storageRepository.syncPaymentRemindersQueueForUser(uid, updated)
+            }
+            _autoBackupVersion.value = _autoBackupVersion.value + 1L
+        }
+    }
+
+    // --- Encrypted Auto-Backup Folder Settings (100% offline SAF) ---
+
+    suspend fun enableAutoBackup(
+        folderTreeUri: String,
+        folderDisplayName: String,
+        backupPassword: String,
+        fileName: String = "money_manager_auto_backup.mmbak"
+    ): Result<AutoBackupConfig> = opMutex.withLock {
+        runCatching {
+            require(folderTreeUri.isNotBlank()) { "Select a backup folder first." }
+            require(backupPassword.length >= 8) { "Backup password must be at least 8 characters." }
+            val current = storageRepository.getAutoBackupConfig()
+            val updated = current.copy(
+                enabled = true,
+                folderTreeUri = folderTreeUri,
+                folderDisplayName = folderDisplayName.ifBlank { "Selected Backup Folder" },
+                fileName = fileName.ifBlank { "money_manager_auto_backup.mmbak" },
+                backupPassword = backupPassword,
+                lastBackupError = null,
+                dismissedRestorePrompt = true,
+                updatedAt = DateTimeUtils.nowUtcIso()
+            )
+            storageRepository.saveAutoBackupConfig(updated)
+            _autoBackupConfig.value = updated
+            updated
+        }
+    }
+
+    suspend fun disableAutoBackup(): Result<Unit> = opMutex.withLock {
+        runCatching {
+            val current = storageRepository.getAutoBackupConfig()
+            val updated = current.copy(
+                enabled = false,
+                backupPassword = "",
+                updatedAt = DateTimeUtils.nowUtcIso()
+            )
+            storageRepository.saveAutoBackupConfig(updated)
+            _autoBackupConfig.value = updated
+        }
+    }
+
+    suspend fun markAutoBackupResult(txCount: Int, errorMessage: String?) = opMutex.withLock {
+        runCatching {
+            if (!storageRepository.isVaultAttached()) return@runCatching
+            val current = storageRepository.getAutoBackupConfig()
+            val updated = current.copy(
+                lastBackupAt = if (errorMessage == null) DateTimeUtils.nowUtcIso() else current.lastBackupAt,
+                lastBackupTxCount = if (errorMessage == null) txCount else current.lastBackupTxCount,
+                lastBackupError = errorMessage,
+                updatedAt = DateTimeUtils.nowUtcIso()
+            )
+            storageRepository.saveAutoBackupConfig(updated)
+            _autoBackupConfig.value = updated
+        }
+    }
+
+    suspend fun dismissRestorePrompt() = opMutex.withLock {
+        runCatching {
+            if (!storageRepository.isVaultAttached()) return@runCatching
+            val current = storageRepository.getAutoBackupConfig()
+            val updated = current.copy(
+                dismissedRestorePrompt = true,
+                updatedAt = DateTimeUtils.nowUtcIso()
+            )
+            storageRepository.saveAutoBackupConfig(updated)
+            _autoBackupConfig.value = updated
         }
     }
 
@@ -1542,7 +2259,24 @@ class FinanceRepository @Inject constructor(
             if (activeSession != null && activeScopedStorage != null) {
                 // Scoped reset: wipes ONLY the currently signed-in user's account vault!
                 // Other users' accounts and encrypted vaults remain completely untouched.
+                runCatching { storageRepository.removeSmsSchedulesForUser(activeSession.userId) }
+                runCatching { storageRepository.removeMessSmsQueueForUser(activeSession.userId) }
                 storageRepository.clearAllDataForAuthenticatedReset()
+                val registry = storageRepository.getUserRegistry()
+                if (registry != null) {
+                    storageRepository.saveUserRegistry(
+                        registry.copy(
+                            users = registry.users.map {
+                                if (it.userId == activeSession.userId) it.copy(quickPinEnabled = false) else it
+                            },
+                            updatedAt = DateTimeUtils.nowUtcIso()
+                        )
+                    )
+                }
+                _activeUser.value = activeSession.copy(quickPinEnabled = false)
+                _quickPinEnabled.value = false
+                _pinEnabled.value = false
+                _isQuickLocked.value = false
                 _privacyMasked.value = false
                 _settingsOnly.value = AppSettings()
                 _healthReport.value = recoveryManager.runHealthCheck(activeScopedStorage!!)
@@ -1558,6 +2292,976 @@ class FinanceRepository @Inject constructor(
                 _healthReport.value = recoveryManager.runRootRegistryHealthCheck()
             }
         }
+    }
+
+    // --- Friends: Lent & Borrow + SIM SMS Reminders ---
+
+    suspend fun createFriendLoan(
+        loanType: FriendLoanType,
+        friendName: String,
+        rawPhoneNumber: String,
+        isFromContacts: Boolean,
+        amountMinorUnits: Long,
+        accountId: String,
+        loanDate: String,
+        notes: String?,
+        autoSmsEnabled: Boolean,
+        reminderAfterDays: Int,
+        customSmsMessage: String?,
+        sendSmsNow: Boolean
+    ): Result<FriendLoan> = opMutex.withLock {
+        runCatching {
+            val cleanName = friendName.trim()
+            require(cleanName.isNotEmpty()) { "Enter friend / person name." }
+            require(amountMinorUnits > 0L) { "Amount must be greater than zero." }
+            val normalizedPhone = FriendLoanSmsFormatter.normalizePhoneNumber(rawPhoneNumber)
+            if (autoSmsEnabled || sendSmsNow || normalizedPhone.isNotEmpty()) {
+                require(FriendLoanSmsFormatter.isValidPhoneNumber(normalizedPhone)) {
+                    "Enter a valid phone number (7–15 digits)."
+                }
+            }
+            val account = storageRepository.getAccounts().find { it.accountId == accountId && it.isActive }
+                ?: error("Select an active bank or cash account.")
+            require(DateTimeUtils.parseLocalDate(loanDate) != null) { "Select a valid date." }
+            val clampedDays = reminderAfterDays.coerceIn(1, 365)
+            val reminderDate = FriendLoanSmsFormatter.computeReminderDate(loanDate, clampedDays)
+            val now = DateTimeUtils.nowUtcIso()
+            val settings = storageRepository.getSettings()
+            val loanId = "loan_${UUID.randomUUID()}"
+
+            var loan = FriendLoan(
+                loanId = loanId,
+                loanType = loanType,
+                friendName = cleanName,
+                phoneNumber = normalizedPhone,
+                isFromContacts = isFromContacts,
+                amountMinorUnits = amountMinorUnits,
+                accountId = account.accountId,
+                loanDate = loanDate,
+                notes = notes?.trim()?.takeIf { it.isNotEmpty() },
+                autoSmsEnabled = autoSmsEnabled && normalizedPhone.isNotEmpty(),
+                reminderAfterDays = clampedDays,
+                reminderDate = if (autoSmsEnabled) reminderDate else null,
+                customSmsMessage = customSmsMessage?.trim()?.takeIf { it.isNotEmpty() },
+                smsStatus = if (autoSmsEnabled && normalizedPhone.isNotEmpty()) SmsDeliveryStatus.SCHEDULED else SmsDeliveryStatus.NOT_SENT,
+                isAmountHidden = settings.hideFriendsByDefault,
+                createdAt = now,
+                updatedAt = now
+            )
+
+            if (sendSmsNow && normalizedPhone.isNotEmpty()) {
+                val msg = FriendLoanSmsFormatter.resolveSmsMessage(loan, settings.currency, settings.dateFormat)
+                loan = applySmsDispatchResult(loan, smsSender.sendSms(normalizedPhone, msg), isAuto = false)
+            }
+
+            val updatedList = listOf(loan) + storageRepository.getFriendLoans()
+            storageRepository.saveFriendLoans(updatedList)
+            syncSmsScheduleEntryLocked(loan, settings)
+            persistRecomputedBalancesLocked()
+            refreshSnapshotLocked()
+            loan
+        }
+    }
+
+    suspend fun updateFriendLoan(
+        loanId: String,
+        loanType: FriendLoanType,
+        friendName: String,
+        rawPhoneNumber: String,
+        isFromContacts: Boolean,
+        amountMinorUnits: Long,
+        accountId: String,
+        loanDate: String,
+        notes: String?,
+        autoSmsEnabled: Boolean,
+        reminderAfterDays: Int,
+        customSmsMessage: String?
+    ): Result<FriendLoan> = opMutex.withLock {
+        runCatching {
+            val cleanName = friendName.trim()
+            require(cleanName.isNotEmpty()) { "Enter friend / person name." }
+            require(amountMinorUnits > 0L) { "Amount must be greater than zero." }
+            val normalizedPhone = FriendLoanSmsFormatter.normalizePhoneNumber(rawPhoneNumber)
+            if (autoSmsEnabled || normalizedPhone.isNotEmpty()) {
+                require(FriendLoanSmsFormatter.isValidPhoneNumber(normalizedPhone)) {
+                    "Enter a valid phone number (7–15 digits)."
+                }
+            }
+            require(DateTimeUtils.parseLocalDate(loanDate) != null) { "Select a valid date." }
+            val existingList = storageRepository.getFriendLoans()
+            val idx = existingList.indexOfFirst { it.loanId == loanId }
+            require(idx >= 0) { "Record not found." }
+            val old = existingList[idx]
+            val clampedDays = reminderAfterDays.coerceIn(1, 365)
+            val reminderDate = FriendLoanSmsFormatter.computeReminderDate(loanDate, clampedDays)
+            val now = DateTimeUtils.nowUtcIso()
+            val paid = FriendLoanSmsFormatter.paidAmountMinorUnits(old)
+            val settled = paid >= amountMinorUnits
+            val enableAuto = autoSmsEnabled && !settled && normalizedPhone.isNotEmpty()
+            val resetSchedule = enableAuto && (
+                old.reminderDate != reminderDate ||
+                    old.phoneNumber != normalizedPhone ||
+                    old.customSmsMessage != customSmsMessage?.trim()?.takeIf { it.isNotEmpty() } ||
+                    !old.autoSmsEnabled
+                )
+            val updated = old.copy(
+                loanType = loanType,
+                friendName = cleanName,
+                phoneNumber = normalizedPhone,
+                isFromContacts = isFromContacts,
+                amountMinorUnits = amountMinorUnits,
+                accountId = accountId,
+                loanDate = loanDate,
+                notes = notes?.trim()?.takeIf { it.isNotEmpty() },
+                autoSmsEnabled = enableAuto,
+                reminderAfterDays = clampedDays,
+                reminderDate = if (autoSmsEnabled) reminderDate else null,
+                customSmsMessage = customSmsMessage?.trim()?.takeIf { it.isNotEmpty() },
+                isSettled = settled,
+                lastAutoSmsDate = if (resetSchedule) null else old.lastAutoSmsDate,
+                smsStatus = when {
+                    resetSchedule -> SmsDeliveryStatus.SCHEDULED
+                    !enableAuto && old.smsStatus == SmsDeliveryStatus.SCHEDULED -> SmsDeliveryStatus.NOT_SENT
+                    else -> old.smsStatus
+                },
+                updatedAt = now
+            )
+            val mutable = existingList.toMutableList()
+            mutable[idx] = updated
+            storageRepository.saveFriendLoans(mutable)
+            val settings = storageRepository.getSettings()
+            syncSmsScheduleEntryLocked(updated, settings, forceRearm = resetSchedule)
+            persistRecomputedBalancesLocked()
+            refreshSnapshotLocked()
+            updated
+        }
+    }
+
+    suspend fun addFriendLoanPayment(
+        loanId: String,
+        amountMinorUnits: Long,
+        accountId: String,
+        paymentDate: String,
+        note: String?
+    ): Result<FriendLoan> = opMutex.withLock {
+        runCatching {
+            require(amountMinorUnits > 0L) { "Payment amount must be greater than zero." }
+            require(DateTimeUtils.parseLocalDate(paymentDate) != null) { "Select a valid date." }
+            val account = storageRepository.getAccounts().find { it.accountId == accountId && it.isActive }
+                ?: error("Select an active bank or cash account.")
+            val list = storageRepository.getFriendLoans()
+            val idx = list.indexOfFirst { it.loanId == loanId }
+            require(idx >= 0) { "Record not found." }
+            val old = list[idx]
+            val remaining = FriendLoanSmsFormatter.remainingAmountMinorUnits(old)
+            require(remaining > 0L) { "This record is already settled." }
+            require(amountMinorUnits <= remaining) { "Payment exceeds remaining balance." }
+
+            val now = DateTimeUtils.nowUtcIso()
+            val payment = FriendLoanPayment(
+                paymentId = "lpay_${UUID.randomUUID()}",
+                amountMinorUnits = amountMinorUnits,
+                accountId = account.accountId,
+                paymentDate = paymentDate,
+                note = note?.trim()?.takeIf { it.isNotEmpty() },
+                createdAt = now
+            )
+            val newPayments = old.payments + payment
+            val newRemaining = FinancialCalculator.safeSubtract(remaining, amountMinorUnits)
+            val fullySettled = newRemaining <= 0L
+            val updated = old.copy(
+                payments = newPayments,
+                isSettled = fullySettled,
+                autoSmsEnabled = if (fullySettled) false else old.autoSmsEnabled,
+                smsStatus = if (fullySettled && old.smsStatus == SmsDeliveryStatus.SCHEDULED) SmsDeliveryStatus.NOT_SENT else old.smsStatus,
+                updatedAt = now
+            )
+            val mutable = list.toMutableList()
+            mutable[idx] = updated
+            storageRepository.saveFriendLoans(mutable)
+            val settings = storageRepository.getSettings()
+            syncSmsScheduleEntryLocked(updated, settings)
+            persistRecomputedBalancesLocked()
+            refreshSnapshotLocked()
+            updated
+        }
+    }
+
+    suspend fun deleteFriendLoan(loanId: String): Result<Unit> = opMutex.withLock {
+        runCatching {
+            val existing = storageRepository.getFriendLoans()
+            val updated = existing.filterNot { it.loanId == loanId }
+            storageRepository.saveFriendLoans(updated)
+            _activeUser.value?.userId?.let { userId ->
+                runCatching { storageRepository.removeSmsSchedule(loanId, userId) }
+            }
+            persistRecomputedBalancesLocked()
+            refreshSnapshotLocked()
+        }
+    }
+
+    suspend fun sendFriendLoanSmsNow(
+        loanId: String,
+        messageOverride: String? = null
+    ): Result<SmsSendResult> = opMutex.withLock {
+        runCatching {
+            val list = storageRepository.getFriendLoans()
+            val idx = list.indexOfFirst { it.loanId == loanId }
+            require(idx >= 0) { "Record not found." }
+            val loan = list[idx]
+            require(FriendLoanSmsFormatter.isValidPhoneNumber(loan.phoneNumber)) {
+                "No valid phone number saved for ${loan.friendName}."
+            }
+            val settings = storageRepository.getSettings()
+            val message = messageOverride?.trim()?.takeIf { it.isNotEmpty() }
+                ?: FriendLoanSmsFormatter.resolveSmsMessage(loan, settings.currency, settings.dateFormat)
+            val sendResult = smsSender.sendSms(loan.phoneNumber, message)
+            val updated = applySmsDispatchResult(loan, sendResult, isAuto = false)
+            val mutable = list.toMutableList()
+            mutable[idx] = updated
+            storageRepository.saveFriendLoans(mutable)
+            if (sendResult is SmsSendResult.Sent) {
+                syncSmsScheduleEntryLocked(updated, settings)
+            }
+            refreshSnapshotLocked()
+            sendResult
+        }
+    }
+
+    suspend fun syncFriendSmsStatusesIfUnlocked() = opMutex.withLock {
+        if (!_isAuthenticated.value || _isQuickLocked.value || !storageRepository.isVaultAttached()) return@withLock
+        val loans = storageRepository.getFriendLoans()
+        syncFriendSmsStatusesLocked(loans)
+        if (_snapshot.value.isLoaded) {
+            refreshSnapshotLocked()
+        }
+    }
+
+    private fun applySmsDispatchResult(
+        loan: FriendLoan,
+        result: SmsSendResult,
+        isAuto: Boolean
+    ): FriendLoan {
+        val now = DateTimeUtils.nowUtcIso()
+        return when (result) {
+            is SmsSendResult.Sent -> loan.copy(
+                smsStatus = SmsDeliveryStatus.SENT,
+                smsSendCount = loan.smsSendCount + 1,
+                lastSmsSentAt = result.sentAtIso,
+                lastAutoSmsDate = if (isAuto) DateTimeUtils.todayIso() else loan.lastAutoSmsDate,
+                lastSmsError = null,
+                updatedAt = result.sentAtIso
+            )
+            SmsSendResult.PermissionDenied -> loan.copy(
+                smsStatus = SmsDeliveryStatus.PERMISSION_REQUIRED,
+                lastSmsError = "SMS permission not granted.",
+                updatedAt = now
+            )
+            is SmsSendResult.Failed -> loan.copy(
+                smsStatus = SmsDeliveryStatus.FAILED,
+                lastSmsError = result.reason,
+                updatedAt = now
+            )
+        }
+    }
+
+    private suspend fun syncSmsScheduleEntryLocked(
+        loan: FriendLoan,
+        settings: AppSettings,
+        forceRearm: Boolean = false
+    ) {
+        val userId = _activeUser.value?.userId ?: return
+        val remaining = FriendLoanSmsFormatter.remainingAmountMinorUnits(loan)
+        if (!loan.autoSmsEnabled || loan.isSettled || remaining <= 0L || loan.reminderDate == null ||
+            !FriendLoanSmsFormatter.isValidPhoneNumber(loan.phoneNumber)
+        ) {
+            runCatching { storageRepository.removeSmsSchedule(loan.loanId, userId) }
+            return
+        }
+        val existingSchedule = storageRepository.getSmsSchedules()
+            .find { it.loanId == loan.loanId && it.userId == userId }
+        val alreadySent = if (forceRearm) false else (existingSchedule?.sent == true || loan.lastAutoSmsDate != null)
+        val msg = FriendLoanSmsFormatter.resolveSmsMessage(loan, settings.currency, settings.dateFormat)
+        storageRepository.upsertSmsSchedule(
+            SmsReminderSchedule(
+                loanId = loan.loanId,
+                userId = userId,
+                friendName = loan.friendName,
+                phoneNumber = loan.phoneNumber,
+                message = msg,
+                dueDate = loan.reminderDate,
+                enabled = true,
+                sent = alreadySent,
+                sentAt = if (alreadySent) (existingSchedule?.sentAt ?: loan.lastSmsSentAt) else null,
+                lastStatus = if (alreadySent) SmsDeliveryStatus.SENT else SmsDeliveryStatus.SCHEDULED,
+                lastError = if (alreadySent) null else existingSchedule?.lastError,
+                updatedAt = DateTimeUtils.nowUtcIso()
+            )
+        )
+    }
+
+    private suspend fun syncFriendSmsStatusesLocked(loans: List<FriendLoan>): List<FriendLoan> {
+        val userId = _activeUser.value?.userId ?: return loans
+        val schedules = runCatching { storageRepository.getSmsSchedules() }
+            .getOrDefault(emptyList())
+            .filter { it.userId == userId }
+            .associateBy { it.loanId }
+        if (schedules.isEmpty() || loans.isEmpty()) return loans
+
+        var changed = false
+        val merged = loans.map { loan ->
+            val sched = schedules[loan.loanId] ?: return@map loan
+            if (sched.sent && loan.lastAutoSmsDate == null) {
+                changed = true
+                loan.copy(
+                    smsStatus = SmsDeliveryStatus.SENT,
+                    smsSendCount = loan.smsSendCount + 1,
+                    lastSmsSentAt = sched.sentAt ?: loan.lastSmsSentAt,
+                    lastAutoSmsDate = sched.sentAt?.take(10) ?: DateTimeUtils.todayIso(),
+                    lastSmsError = null,
+                    updatedAt = sched.updatedAt
+                )
+            } else if (!sched.sent && sched.lastStatus != SmsDeliveryStatus.SCHEDULED && sched.lastStatus != loan.smsStatus) {
+                changed = true
+                loan.copy(
+                    smsStatus = sched.lastStatus,
+                    lastSmsError = sched.lastError,
+                    updatedAt = sched.updatedAt
+                )
+            } else loan
+        }
+        if (changed) {
+            storageRepository.saveFriendLoans(merged)
+        }
+        return merged
+    }
+
+    // --- Group Collections (Multiple groups with dynamic custom fields, tracking & SIM SMS) ---
+
+    private fun normalizeAndValidateCustomFields(
+        rawFields: List<com.moneymanager.app.core.model.GroupCustomField>
+    ): List<com.moneymanager.app.core.model.GroupCustomField> {
+        val seenKeys = mutableSetOf<String>()
+        return rawFields.mapNotNull { f ->
+            val label = f.label.trim()
+            if (label.isEmpty()) return@mapNotNull null
+            val key = com.moneymanager.app.core.model.MessDefaults.sanitizeFieldKey(f.key)
+                .ifBlank { com.moneymanager.app.core.model.MessDefaults.generateFieldKey(label, seenKeys) }
+            require(seenKeys.add(key)) { "Duplicate field key '$key'. Every dynamic field must have a unique key." }
+            com.moneymanager.app.core.model.GroupCustomField(key = key, label = label, required = f.required)
+        }
+    }
+
+    private fun persistGroupsUpdate(
+        data: MessData,
+        groups: List<com.moneymanager.app.core.model.CollectionGroup>,
+        members: List<MessMember> = data.members,
+        payments: List<MessPaymentRecord> = data.payments
+    ): MessData {
+        val primaryConfig = groups.firstOrNull()?.config ?: data.config
+        return data.copy(
+            config = primaryConfig,
+            members = members,
+            payments = payments,
+            groups = groups
+        )
+    }
+
+    suspend fun createCollectionGroup(
+        groupName: String,
+        groupType: String,
+        defaultMonthlyAmountMinorUnits: Long,
+        receiveAccountId: String?,
+        reminderStartDay: Int,
+        dueDayOfMonth: Int,
+        repeatIntervalDays: Int,
+        autoSmsEnabled: Boolean,
+        reminderMessageTemplate: String,
+        paidMessageTemplate: String,
+        customFields: List<com.moneymanager.app.core.model.GroupCustomField>
+    ): Result<com.moneymanager.app.core.model.CollectionGroup> = opMutex.withLock {
+        runCatching {
+            val cleanName = groupName.trim()
+            require(cleanName.isNotEmpty()) { "Enter a group name." }
+            val normalizedNew = com.moneymanager.app.core.model.MessDefaults.normalizeGroupName(cleanName)
+            val data = storageRepository.getMessData()
+            val existingGroups = data.resolvedGroups()
+            val duplicate = existingGroups.any {
+                com.moneymanager.app.core.model.MessDefaults.normalizeGroupName(it.config.messName) == normalizedNew
+            }
+            require(!duplicate) { "A group named '$cleanName' already exists. Duplicate groups are not allowed." }
+
+            val cleanFields = normalizeAndValidateCustomFields(customFields)
+            val now = DateTimeUtils.nowUtcIso()
+            val newGroup = com.moneymanager.app.core.model.CollectionGroup(
+                groupId = "grp_${UUID.randomUUID()}",
+                config = MessConfig(
+                    messName = cleanName,
+                    groupType = groupType.trim().ifBlank { "Custom" },
+                    defaultMonthlyAmountMinorUnits = defaultMonthlyAmountMinorUnits.coerceAtLeast(0L),
+                    receiveAccountId = receiveAccountId?.takeIf { it.isNotBlank() },
+                    reminderStartDay = reminderStartDay.coerceIn(1, 28),
+                    dueDayOfMonth = dueDayOfMonth.coerceIn(1, 28),
+                    repeatIntervalDays = repeatIntervalDays.coerceIn(0, 30),
+                    autoSmsEnabled = autoSmsEnabled,
+                    reminderMessageTemplate = reminderMessageTemplate.trim().ifBlank { MessDefaultTemplates.REMINDER_TEMPLATE },
+                    paidMessageTemplate = paidMessageTemplate.trim().ifBlank { MessDefaultTemplates.PAID_TEMPLATE },
+                    updatedAt = now
+                ),
+                customFields = cleanFields,
+                createdAt = now,
+                updatedAt = now
+            )
+            val updated = persistGroupsUpdate(data, existingGroups + newGroup)
+            storageRepository.saveMessData(updated)
+            syncMessSmsQueueLocked(updated, DateTimeUtils.todayIso().take(7), newGroup.groupId)
+            refreshSnapshotLocked()
+            newGroup
+        }
+    }
+
+    suspend fun deleteCollectionGroup(groupId: String): Result<Unit> = opMutex.withLock {
+        runCatching {
+            val data = storageRepository.getMessData()
+            val existingGroups = data.resolvedGroups()
+            require(existingGroups.size > 1) { "At least one group must exist. Edit it or create another group first." }
+            require(existingGroups.any { it.groupId == groupId }) { "Group not found." }
+            val updatedGroups = existingGroups.filterNot { it.groupId == groupId }
+            val updatedMembers = data.members.filterNot { it.groupId == groupId }
+            val updatedPayments = data.payments.filterNot { it.groupId == groupId }
+            val updated = persistGroupsUpdate(data, updatedGroups, updatedMembers, updatedPayments)
+            storageRepository.saveMessData(updated)
+            _activeUser.value?.userId?.let { uid ->
+                runCatching { storageRepository.removeMessSmsQueueForGroup(uid, groupId) }
+            }
+            refreshSnapshotLocked()
+        }
+    }
+
+    suspend fun updateMessConfig(
+        messName: String,
+        defaultMonthlyAmountMinorUnits: Long,
+        receiveAccountId: String?,
+        reminderStartDay: Int,
+        dueDayOfMonth: Int,
+        repeatIntervalDays: Int,
+        autoSmsEnabled: Boolean,
+        reminderMessageTemplate: String,
+        paidMessageTemplate: String,
+        groupType: String = "Mess",
+        groupId: String? = null,
+        customFields: List<com.moneymanager.app.core.model.GroupCustomField>? = null
+    ): Result<MessConfig> = opMutex.withLock {
+        runCatching {
+            val data = storageRepository.getMessData()
+            val existingGroups = data.resolvedGroups()
+            val target = data.groupById(groupId)
+            val cleanName = messName.trim().ifBlank { "My Group" }
+            val normalizedNew = com.moneymanager.app.core.model.MessDefaults.normalizeGroupName(cleanName)
+            val duplicate = existingGroups.any {
+                it.groupId != target.groupId &&
+                    com.moneymanager.app.core.model.MessDefaults.normalizeGroupName(it.config.messName) == normalizedNew
+            }
+            require(!duplicate) { "A group named '$cleanName' already exists. Duplicate groups are not allowed." }
+
+            val now = DateTimeUtils.nowUtcIso()
+            val updatedConfig = target.config.copy(
+                messName = cleanName,
+                groupType = groupType.trim().ifBlank { "Custom" },
+                defaultMonthlyAmountMinorUnits = defaultMonthlyAmountMinorUnits.coerceAtLeast(0L),
+                receiveAccountId = receiveAccountId?.takeIf { it.isNotBlank() },
+                reminderStartDay = reminderStartDay.coerceIn(1, 28),
+                dueDayOfMonth = dueDayOfMonth.coerceIn(1, 28),
+                repeatIntervalDays = repeatIntervalDays.coerceIn(0, 30),
+                autoSmsEnabled = autoSmsEnabled,
+                reminderMessageTemplate = reminderMessageTemplate.trim().ifBlank { MessDefaultTemplates.REMINDER_TEMPLATE },
+                paidMessageTemplate = paidMessageTemplate.trim().ifBlank { MessDefaultTemplates.PAID_TEMPLATE },
+                updatedAt = now
+            )
+            val updatedFields = customFields?.let { normalizeAndValidateCustomFields(it) } ?: target.customFields
+            val updatedGroup = target.copy(config = updatedConfig, customFields = updatedFields, updatedAt = now)
+            val updatedGroups = existingGroups.map { if (it.groupId == target.groupId) updatedGroup else it }
+            val updated = persistGroupsUpdate(data, updatedGroups)
+            storageRepository.saveMessData(updated)
+            syncMessSmsQueueLocked(updated, DateTimeUtils.todayIso().take(7), target.groupId)
+            refreshSnapshotLocked()
+            updatedConfig
+        }
+    }
+
+    suspend fun saveMessMember(
+        existingId: String?,
+        name: String,
+        rawPhoneNumber: String,
+        isFromContacts: Boolean,
+        monthlyAmountMinorUnits: Long,
+        roomOrNote: String?,
+        groupId: String? = null,
+        customFieldValues: Map<String, String> = emptyMap()
+    ): Result<MessMember> = opMutex.withLock {
+        runCatching {
+            val cleanName = name.trim()
+            require(cleanName.isNotEmpty()) { "Enter member name." }
+            require(monthlyAmountMinorUnits > 0L) { "Monthly amount must be greater than zero." }
+            val normalizedPhone = FriendLoanSmsFormatter.normalizePhoneNumber(rawPhoneNumber)
+            require(FriendLoanSmsFormatter.isValidPhoneNumber(normalizedPhone)) {
+                "Enter a valid phone number (7–15 digits)."
+            }
+            val now = DateTimeUtils.nowUtcIso()
+            val data = storageRepository.getMessData()
+            val targetGroup = data.groupById(groupId)
+            val resolvedGroupId = existingId?.let { id -> data.members.find { it.memberId == id }?.groupId }
+                ?: targetGroup.groupId
+
+            // Enforce required dynamic fields defined on the group.
+            val cleanedFields = linkedMapOf<String, String>()
+            for (field in targetGroup.customFields) {
+                val value = customFieldValues[field.key].orEmpty().trim()
+                if (field.required && value.isEmpty()) {
+                    throw IllegalArgumentException("Please fill required field '${field.label}'.")
+                }
+                if (value.isNotEmpty()) cleanedFields[field.key] = value
+            }
+            // Preserve any extra legacy keys if provided.
+            for ((k, v) in customFieldValues) {
+                if (k !in cleanedFields && v.isNotBlank()) cleanedFields[k] = v.trim()
+            }
+
+            // Block duplicate phone number within the same group only.
+            val duplicateInGroup = data.members.any {
+                it.groupId == resolvedGroupId &&
+                    it.memberId != existingId &&
+                    FriendLoanSmsFormatter.normalizePhoneNumber(it.phoneNumber) == normalizedPhone
+            }
+            require(!duplicateInGroup) { "A member with phone '$normalizedPhone' already exists in ${targetGroup.config.messName}." }
+
+            val old = existingId?.let { id -> data.members.find { it.memberId == id } }
+            val member = MessMember(
+                memberId = existingId ?: "mess_m_${UUID.randomUUID()}",
+                name = cleanName,
+                phoneNumber = normalizedPhone,
+                isFromContacts = isFromContacts,
+                monthlyAmountMinorUnits = monthlyAmountMinorUnits,
+                roomOrNote = roomOrNote?.trim()?.takeIf { it.isNotEmpty() },
+                isActive = old?.isActive ?: true,
+                createdAt = old?.createdAt ?: now,
+                updatedAt = now,
+                groupId = resolvedGroupId,
+                customFieldValues = cleanedFields
+            )
+            val updatedMembers = if (old != null) {
+                data.members.map { if (it.memberId == existingId) member else it }
+            } else {
+                data.members + member
+            }
+            val updated = data.copy(members = updatedMembers)
+            storageRepository.saveMessData(updated)
+            syncMessSmsQueueLocked(updated, DateTimeUtils.todayIso().take(7), resolvedGroupId)
+            refreshSnapshotLocked()
+            member
+        }
+    }
+
+    /**
+     * Atomically imports multiple members/students from an Excel (.xlsx) or CSV sheet
+     * into the specified [groupId] in a single encrypted write, skipping duplicate normalized
+     * phone numbers within that group. Returns Pair(addedCount, skippedDuplicateCount).
+     */
+    suspend fun bulkImportMessMembers(
+        entries: List<com.moneymanager.app.core.domain.ImportedGroupMember>,
+        groupId: String? = null
+    ): Result<Pair<Int, Int>> = opMutex.withLock {
+        runCatching {
+            require(entries.isNotEmpty()) { "No valid members to import." }
+            val now = DateTimeUtils.nowUtcIso()
+            val data = storageRepository.getMessData()
+            val targetGroup = data.groupById(groupId)
+            val existingPhones = data.members
+                .filter { it.groupId == targetGroup.groupId }
+                .map { FriendLoanSmsFormatter.normalizePhoneNumber(it.phoneNumber) }
+                .toMutableSet()
+
+            val toAdd = mutableListOf<MessMember>()
+            var skipped = 0
+            for (item in entries) {
+                val cleanName = item.name.trim()
+                val normalizedPhone = FriendLoanSmsFormatter.normalizePhoneNumber(item.phoneNumber)
+                if (cleanName.isEmpty() ||
+                    item.amountMinorUnits <= 0L ||
+                    !FriendLoanSmsFormatter.isValidPhoneNumber(normalizedPhone) ||
+                    !existingPhones.add(normalizedPhone)
+                ) {
+                    skipped++
+                    continue
+                }
+                toAdd.add(
+                    MessMember(
+                        memberId = "mess_m_${UUID.randomUUID()}",
+                        name = cleanName,
+                        phoneNumber = normalizedPhone,
+                        isFromContacts = false,
+                        monthlyAmountMinorUnits = item.amountMinorUnits,
+                        roomOrNote = item.note?.trim()?.takeIf { it.isNotEmpty() },
+                        isActive = true,
+                        createdAt = now,
+                        updatedAt = now,
+                        groupId = targetGroup.groupId,
+                        customFieldValues = item.customFieldValues.filterValues { it.isNotBlank() }
+                    )
+                )
+            }
+            if (toAdd.isNotEmpty()) {
+                val updated = data.copy(members = data.members + toAdd)
+                storageRepository.saveMessData(updated)
+                syncMessSmsQueueLocked(updated, DateTimeUtils.todayIso().take(7), targetGroup.groupId)
+                refreshSnapshotLocked()
+            }
+            toAdd.size to skipped
+        }
+    }
+
+    suspend fun setMessMemberActive(memberId: String, active: Boolean): Result<Unit> = opMutex.withLock {
+        runCatching {
+            val data = storageRepository.getMessData()
+            val member = data.members.find { it.memberId == memberId }
+            val now = DateTimeUtils.nowUtcIso()
+            val updated = data.copy(
+                members = data.members.map {
+                    if (it.memberId == memberId) it.copy(isActive = active, updatedAt = now) else it
+                }
+            )
+            storageRepository.saveMessData(updated)
+            syncMessSmsQueueLocked(updated, DateTimeUtils.todayIso().take(7), member?.groupId)
+            refreshSnapshotLocked()
+        }
+    }
+
+    suspend fun deleteMessMember(memberId: String): Result<Unit> = opMutex.withLock {
+        runCatching {
+            val data = storageRepository.getMessData()
+            val member = data.members.find { it.memberId == memberId }
+            val updated = data.copy(
+                members = data.members.filterNot { it.memberId == memberId },
+                payments = data.payments.filterNot { it.memberId == memberId }
+            )
+            storageRepository.saveMessData(updated)
+            syncMessSmsQueueLocked(updated, DateTimeUtils.todayIso().take(7), member?.groupId)
+            refreshSnapshotLocked()
+        }
+    }
+
+    suspend fun setMessMemberPaid(
+        memberId: String,
+        monthKey: String,
+        paid: Boolean,
+        accountId: String?,
+        sendPaidSms: Boolean,
+        customPaidMessage: String? = null
+    ): Result<SmsSendResult?> = opMutex.withLock {
+        runCatching {
+            val data = storageRepository.getMessData()
+            val member = data.members.find { it.memberId == memberId } ?: error("Member not found.")
+            val group = data.groupById(member.groupId)
+            val existing = MessMessageFormatter.paymentForMember(data.payments, member, monthKey)
+            val now = DateTimeUtils.nowUtcIso()
+            val settings = storageRepository.getSettings()
+            var smsResult: SmsSendResult? = null
+
+            var updatedRecord = if (paid) {
+                existing.copy(
+                    isPaid = true,
+                    paidAt = now,
+                    paidAmountMinorUnits = existing.expectedAmountMinorUnits.takeIf { it > 0L } ?: member.monthlyAmountMinorUnits,
+                    paidAccountId = accountId?.takeIf { it.isNotBlank() } ?: group.config.receiveAccountId,
+                    groupId = member.groupId
+                )
+            } else {
+                existing.copy(
+                    isPaid = false,
+                    paidAt = null,
+                    paidAmountMinorUnits = 0L,
+                    paidAccountId = null,
+                    groupId = member.groupId
+                )
+            }
+
+            if (paid && sendPaidSms && FriendLoanSmsFormatter.isValidPhoneNumber(member.phoneNumber)) {
+                val template = customPaidMessage?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: group.config.paidMessageTemplate.ifBlank { MessDefaultTemplates.PAID_TEMPLATE }
+                val message = MessMessageFormatter.renderMemberMessage(
+                    template = template,
+                    memberName = member.name,
+                    messName = group.config.messName,
+                    amountMinorUnits = updatedRecord.paidAmountMinorUnits,
+                    monthKey = monthKey,
+                    dueDayOfMonth = group.config.dueDayOfMonth,
+                    currency = settings.currency,
+                    dateFormat = settings.dateFormat,
+                    customFieldValues = member.customFieldValues
+                )
+                smsResult = smsSender.sendSms(member.phoneNumber, message)
+                updatedRecord = when (smsResult) {
+                    is SmsSendResult.Sent -> updatedRecord.copy(
+                        paidSmsSentAt = smsResult.sentAtIso,
+                        lastSmsStatus = SmsDeliveryStatus.SENT,
+                        lastSmsError = null
+                    )
+                    SmsSendResult.PermissionDenied -> updatedRecord.copy(
+                        lastSmsStatus = SmsDeliveryStatus.PERMISSION_REQUIRED,
+                        lastSmsError = "SMS permission not granted."
+                    )
+                    is SmsSendResult.Failed -> updatedRecord.copy(
+                        lastSmsStatus = SmsDeliveryStatus.FAILED,
+                        lastSmsError = smsResult.reason
+                    )
+                }
+            }
+
+            val updatedPayments = data.payments.filterNot { it.memberId == memberId && it.monthKey == monthKey } + updatedRecord
+            val updated = data.copy(payments = updatedPayments)
+            storageRepository.saveMessData(updated)
+            syncMessSmsQueueLocked(updated, DateTimeUtils.todayIso().take(7), member.groupId)
+            refreshSnapshotLocked()
+            smsResult
+        }
+    }
+
+    suspend fun sendMessSmsToMember(
+        memberId: String,
+        monthKey: String,
+        isPaidThankYou: Boolean,
+        customMessageOverride: String? = null
+    ): Result<SmsSendResult> = opMutex.withLock {
+        runCatching {
+            val data = storageRepository.getMessData()
+            val member = data.members.find { it.memberId == memberId } ?: error("Member not found.")
+            val group = data.groupById(member.groupId)
+            require(FriendLoanSmsFormatter.isValidPhoneNumber(member.phoneNumber)) {
+                "No valid phone number for ${member.name}."
+            }
+            val settings = storageRepository.getSettings()
+            val existing = MessMessageFormatter.paymentForMember(data.payments, member, monthKey)
+            val amt = existing.expectedAmountMinorUnits.takeIf { it > 0L } ?: member.monthlyAmountMinorUnits
+            val template = customMessageOverride?.trim()?.takeIf { it.isNotEmpty() }
+                ?: if (isPaidThankYou) group.config.paidMessageTemplate else group.config.reminderMessageTemplate
+            val message = MessMessageFormatter.renderMemberMessage(
+                template = template,
+                memberName = member.name,
+                messName = group.config.messName,
+                amountMinorUnits = amt,
+                monthKey = monthKey,
+                dueDayOfMonth = group.config.dueDayOfMonth,
+                currency = settings.currency,
+                dateFormat = settings.dateFormat,
+                customFieldValues = member.customFieldValues
+            )
+            val res = smsSender.sendSms(member.phoneNumber, message)
+            val updatedRecord = when (res) {
+                is SmsSendResult.Sent -> existing.copy(
+                    reminderSmsCount = if (isPaidThankYou) existing.reminderSmsCount else existing.reminderSmsCount + 1,
+                    lastReminderSmsAt = if (isPaidThankYou) existing.lastReminderSmsAt else res.sentAtIso,
+                    paidSmsSentAt = if (isPaidThankYou) res.sentAtIso else existing.paidSmsSentAt,
+                    lastSmsStatus = SmsDeliveryStatus.SENT,
+                    lastSmsError = null,
+                    groupId = member.groupId
+                )
+                SmsSendResult.PermissionDenied -> existing.copy(
+                    lastSmsStatus = SmsDeliveryStatus.PERMISSION_REQUIRED,
+                    lastSmsError = "SMS permission needed.",
+                    groupId = member.groupId
+                )
+                is SmsSendResult.Failed -> existing.copy(
+                    lastSmsStatus = SmsDeliveryStatus.FAILED,
+                    lastSmsError = res.reason,
+                    groupId = member.groupId
+                )
+            }
+            val updatedPayments = data.payments.filterNot { it.memberId == memberId && it.monthKey == monthKey } + updatedRecord
+            storageRepository.saveMessData(data.copy(payments = updatedPayments))
+            refreshSnapshotLocked()
+            res
+        }
+    }
+
+    suspend fun sendMessReminderToAllUnpaid(
+        monthKey: String,
+        templateOverride: String? = null,
+        groupId: String? = null,
+        onProgress: (sent: Int, failed: Int, total: Int) -> Unit = { _, _, _ -> }
+    ): Result<Triple<Int, Int, Int>> = opMutex.withLock {
+        runCatching {
+            val data = storageRepository.getMessData()
+            val group = data.groupById(groupId)
+            val settings = storageRepository.getSettings()
+            val template = templateOverride?.trim()?.takeIf { it.isNotEmpty() }
+                ?: group.config.reminderMessageTemplate.ifBlank { MessDefaultTemplates.REMINDER_TEMPLATE }
+            val activeMembers = data.members.filter { it.isActive && it.groupId == group.groupId }
+            val unpaidTargets = activeMembers.filter { m ->
+                val rec = MessMessageFormatter.paymentForMember(data.payments, m, monthKey)
+                !rec.isPaid && FriendLoanSmsFormatter.isValidPhoneNumber(m.phoneNumber)
+            }
+            var sent = 0
+            var failed = 0
+            val total = unpaidTargets.size
+            val paymentsMutable = data.payments.toMutableList()
+            for (member in unpaidTargets) {
+                val existing = MessMessageFormatter.paymentForMember(paymentsMutable, member, monthKey)
+                val amt = existing.expectedAmountMinorUnits.takeIf { it > 0L } ?: member.monthlyAmountMinorUnits
+                val msg = MessMessageFormatter.renderMemberMessage(
+                    template = template,
+                    memberName = member.name,
+                    messName = group.config.messName,
+                    amountMinorUnits = amt,
+                    monthKey = monthKey,
+                    dueDayOfMonth = group.config.dueDayOfMonth,
+                    currency = settings.currency,
+                    dateFormat = settings.dateFormat,
+                    customFieldValues = member.customFieldValues
+                )
+                val res = smsSender.sendSms(member.phoneNumber, msg)
+                val updatedRec = when (res) {
+                    is SmsSendResult.Sent -> {
+                        sent++
+                        existing.copy(
+                            reminderSmsCount = existing.reminderSmsCount + 1,
+                            lastReminderSmsAt = res.sentAtIso,
+                            lastSmsStatus = SmsDeliveryStatus.SENT,
+                            lastSmsError = null,
+                            groupId = member.groupId
+                        )
+                    }
+                    SmsSendResult.PermissionDenied -> {
+                        failed++
+                        existing.copy(
+                            lastSmsStatus = SmsDeliveryStatus.PERMISSION_REQUIRED,
+                            lastSmsError = "SMS permission not granted.",
+                            groupId = member.groupId
+                        )
+                    }
+                    is SmsSendResult.Failed -> {
+                        failed++
+                        existing.copy(
+                            lastSmsStatus = SmsDeliveryStatus.FAILED,
+                            lastSmsError = res.reason,
+                            groupId = member.groupId
+                        )
+                    }
+                }
+                paymentsMutable.removeAll { it.memberId == member.memberId && it.monthKey == monthKey }
+                paymentsMutable.add(updatedRec)
+                onProgress(sent, failed, total)
+            }
+            val updatedConfig = if (sent > 0) {
+                group.config.copy(
+                    lastAutoBroadcastDate = DateTimeUtils.todayIso(),
+                    reminderMessageTemplate = template,
+                    updatedAt = DateTimeUtils.nowUtcIso()
+                )
+            } else group.config
+            val updatedGroups = data.resolvedGroups().map {
+                if (it.groupId == group.groupId) it.copy(config = updatedConfig, updatedAt = updatedConfig.updatedAt) else it
+            }
+            val updatedData = persistGroupsUpdate(data, updatedGroups, payments = paymentsMutable)
+            storageRepository.saveMessData(updatedData)
+            syncMessSmsQueueLocked(updatedData, monthKey, group.groupId)
+            refreshSnapshotLocked()
+            Triple(sent, failed, total)
+        }
+    }
+
+    suspend fun syncMessSmsStatusesIfUnlocked() = opMutex.withLock {
+        if (!_isAuthenticated.value || _isQuickLocked.value || !storageRepository.isVaultAttached()) return@withLock
+        val data = storageRepository.getMessData()
+        syncMessSmsStatusesLocked(data)
+        if (_snapshot.value.isLoaded) refreshSnapshotLocked()
+    }
+
+    private suspend fun syncMessSmsQueueLocked(
+        data: MessData,
+        monthKey: String,
+        groupId: String? = null
+    ) {
+        val userId = _activeUser.value?.userId ?: return
+        val group = data.groupById(groupId)
+        val cfg = group.config
+        if (!cfg.autoSmsEnabled) {
+            runCatching { storageRepository.removeMessSmsQueueForGroup(userId, group.groupId) }
+            return
+        }
+        val settings = storageRepository.getSettings()
+        val unpaid = data.members.filter { m ->
+            val rec = MessMessageFormatter.paymentForMember(data.payments, m, monthKey)
+            m.groupId == group.groupId && m.isActive && !rec.isPaid && FriendLoanSmsFormatter.isValidPhoneNumber(m.phoneNumber)
+        }.map { m ->
+            val rec = MessMessageFormatter.paymentForMember(data.payments, m, monthKey)
+            val amt = rec.expectedAmountMinorUnits.takeIf { it > 0L } ?: m.monthlyAmountMinorUnits
+            MessQueueMember(
+                memberId = m.memberId,
+                name = m.name,
+                phoneNumber = m.phoneNumber,
+                formattedAmount = com.moneymanager.app.core.common.MoneyFormatter.format(amt, settings.currency, maskBalance = false),
+                customFieldValues = m.customFieldValues
+            )
+        }
+        storageRepository.upsertMessSmsQueue(
+            MessSmsQueueEntry(
+                userId = userId,
+                messName = cfg.messName,
+                monthKey = monthKey,
+                dueDateLabel = MessMessageFormatter.formatDueDateLabel(monthKey, cfg.dueDayOfMonth, settings.dateFormat),
+                monthLabel = MessMessageFormatter.formatMonthLabel(monthKey),
+                reminderStartDay = cfg.reminderStartDay,
+                repeatIntervalDays = cfg.repeatIntervalDays,
+                autoSmsEnabled = true,
+                reminderTemplate = cfg.reminderMessageTemplate.ifBlank { MessDefaultTemplates.REMINDER_TEMPLATE },
+                lastBroadcastDate = cfg.lastAutoBroadcastDate,
+                unpaidMembers = unpaid,
+                updatedAt = DateTimeUtils.nowUtcIso(),
+                groupId = group.groupId
+            )
+        )
+    }
+
+    private suspend fun syncMessSmsStatusesLocked(data: MessData): MessData {
+        val userId = _activeUser.value?.userId ?: return data
+        val queues = runCatching { storageRepository.getMessSmsQueues() }
+            .getOrDefault(emptyList())
+            .filter { it.userId == userId }
+        if (queues.isEmpty()) return data
+
+        var changed = false
+        val paymentsMutable = data.payments.toMutableList()
+        val groupsMutable = data.resolvedGroups().toMutableList()
+        for (queue in queues) {
+            if (queue.unpaidMembers.isEmpty()) continue
+            for (qm in queue.unpaidMembers) {
+                if (qm.lastSentAt == null && qm.lastStatus == SmsDeliveryStatus.SCHEDULED) continue
+                val member = data.members.find { it.memberId == qm.memberId } ?: continue
+                val existing = MessMessageFormatter.paymentForMember(paymentsMutable, member, queue.monthKey)
+                if (qm.lastSentAt != null && qm.lastSentAt != existing.lastReminderSmsAt) {
+                    changed = true
+                    val updatedRec = existing.copy(
+                        reminderSmsCount = existing.reminderSmsCount + 1,
+                        lastReminderSmsAt = qm.lastSentAt,
+                        lastSmsStatus = qm.lastStatus,
+                        lastSmsError = qm.lastError,
+                        groupId = member.groupId
+                    )
+                    paymentsMutable.removeAll { it.memberId == member.memberId && it.monthKey == queue.monthKey }
+                    paymentsMutable.add(updatedRec)
+                }
+            }
+            val gIdx = groupsMutable.indexOfFirst { it.groupId == queue.groupId }
+            if (gIdx >= 0 && queue.lastBroadcastDate != null && queue.lastBroadcastDate != groupsMutable[gIdx].config.lastAutoBroadcastDate) {
+                changed = true
+                val g = groupsMutable[gIdx]
+                groupsMutable[gIdx] = g.copy(config = g.config.copy(lastAutoBroadcastDate = queue.lastBroadcastDate))
+            }
+        }
+        if (!changed) return data
+        val merged = persistGroupsUpdate(data, groupsMutable, payments = paymentsMutable)
+        storageRepository.saveMessData(merged)
+        return merged
     }
 
     // --- Internal helpers ---
@@ -1580,17 +3284,21 @@ class FinanceRepository @Inject constructor(
     private suspend fun persistRecomputedBalancesLocked() {
         val accounts = storageRepository.getAccounts()
         val tx = storageRepository.getAllTransactions()
-        val recomputed = FinancialCalculator.recomputeAccountBalances(accounts, tx)
+        val friendLoans = storageRepository.getFriendLoans()
+        val recomputed = FinancialCalculator.recomputeAccountBalances(accounts, tx, friendLoans)
         storageRepository.saveAccounts(recomputed)
     }
 
     private suspend fun refreshSnapshotLocked(settingsOverride: AppSettings? = null) {
+        val tx = storageRepository.getAllTransactions()
+        val friendLoans = storageRepository.getFriendLoans()
+        val messData = storageRepository.getMessData()
         val accounts = FinancialCalculator.recomputeAccountBalances(
             storageRepository.getAccounts(),
-            storageRepository.getAllTransactions()
+            tx,
+            friendLoans
         )
         val categories = storageRepository.getCategories()
-        val transactions = storageRepository.getAllTransactions()
         val budgets = storageRepository.getBudgets()
         val goals = storageRepository.getSavingsGoals()
         val recurring = storageRepository.getRecurringTransactions()
@@ -1600,13 +3308,16 @@ class FinanceRepository @Inject constructor(
         _snapshot.value = FinanceSnapshot(
             accounts = accounts,
             categories = categories,
-            transactions = transactions,
+            transactions = tx,
             budgets = budgets,
             savingsGoals = goals,
             recurringTransactions = recurring,
             pendingRecurring = pending,
+            friendLoans = friendLoans,
+            messData = messData,
             settings = settings,
             isLoaded = true
         )
+        _autoBackupVersion.value = _autoBackupVersion.value + 1L
     }
 }

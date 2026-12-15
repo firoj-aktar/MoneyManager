@@ -5,6 +5,8 @@ import com.moneymanager.app.core.model.Account
 import com.moneymanager.app.core.model.Budget
 import com.moneymanager.app.core.model.BudgetAlertLevel
 import com.moneymanager.app.core.model.Category
+import com.moneymanager.app.core.model.FriendLoan
+import com.moneymanager.app.core.model.FriendLoanType
 import com.moneymanager.app.core.model.PaymentMethod
 import com.moneymanager.app.core.model.SavingsGoal
 import com.moneymanager.app.core.model.TimeFilter
@@ -104,6 +106,16 @@ data class GoalProgress(
     val isCompleted: Boolean
 )
 
+data class FriendLoanSummary(
+    val toReceiveMinorUnits: Long,
+    val toPayMinorUnits: Long,
+    val netPositionMinorUnits: Long,
+    val activeLentCount: Int,
+    val activeBorrowedCount: Int,
+    val settledCount: Int,
+    val overdueCount: Int
+)
+
 /**
  * Central domain financial calculation engine.
  *
@@ -135,8 +147,16 @@ object FinancialCalculator {
     /**
      * Computes an account's exact balance:
      * openingBalance + income - expense + incomingTransfers - outgoingTransfers
+     * - lentPrincipal + lentRepayments + borrowedPrincipal - borrowedRepayments
+     *
+     * Note: Friend lent/borrow entries adjust cash/bank balances without distorting
+     * Income, Expense, Budgets, or Savings Rate totals.
      */
-    fun calculateAccountBalance(account: Account, allTransactions: List<Transaction>): Long {
+    fun calculateAccountBalance(
+        account: Account,
+        allTransactions: List<Transaction>,
+        friendLoans: List<FriendLoan> = emptyList()
+    ): Long {
         var balance = account.openingBalanceMinorUnits
         for (tx in allTransactions) {
             when (tx.transactionType) {
@@ -160,6 +180,22 @@ object FinancialCalculator {
                 }
             }
         }
+        for (loan in friendLoans) {
+            if (loan.accountId == account.accountId) {
+                balance = when (loan.loanType) {
+                    FriendLoanType.LENT -> safeSubtract(balance, loan.amountMinorUnits)
+                    FriendLoanType.BORROWED -> safeAdd(balance, loan.amountMinorUnits)
+                }
+            }
+            for (payment in loan.payments) {
+                if (payment.accountId == account.accountId) {
+                    balance = when (loan.loanType) {
+                        FriendLoanType.LENT -> safeAdd(balance, payment.amountMinorUnits)
+                        FriendLoanType.BORROWED -> safeSubtract(balance, payment.amountMinorUnits)
+                    }
+                }
+            }
+        }
         return balance
     }
 
@@ -168,10 +204,13 @@ object FinancialCalculator {
      */
     fun recomputeAccountBalances(
         accounts: List<Account>,
-        allTransactions: List<Transaction>
+        allTransactions: List<Transaction>,
+        friendLoans: List<FriendLoan> = emptyList()
     ): List<Account> {
         return accounts.map { account ->
-            account.copy(currentBalanceMinorUnits = calculateAccountBalance(account, allTransactions))
+            account.copy(
+                currentBalanceMinorUnits = calculateAccountBalance(account, allTransactions, friendLoans)
+            )
         }
     }
 
@@ -180,15 +219,61 @@ object FinancialCalculator {
      */
     fun calculateTotalActiveBalance(
         accounts: List<Account>,
-        allTransactions: List<Transaction>
+        allTransactions: List<Transaction>,
+        friendLoans: List<FriendLoan> = emptyList()
     ): Long {
         var total = 0L
         for (account in accounts) {
             if (account.isActive) {
-                total = safeAdd(total, calculateAccountBalance(account, allTransactions))
+                total = safeAdd(total, calculateAccountBalance(account, allTransactions, friendLoans))
             }
         }
         return total
+    }
+
+    /**
+     * Computes summary totals across all Lent & Borrow friend records using exact Long math.
+     */
+    fun calculateFriendLoanSummary(
+        friendLoans: List<FriendLoan>,
+        today: LocalDate = LocalDate.now()
+    ): FriendLoanSummary {
+        var toReceive = 0L
+        var toPay = 0L
+        var activeLent = 0
+        var activeBorrowed = 0
+        var settled = 0
+        var overdue = 0
+        for (loan in friendLoans) {
+            val remaining = FriendLoanSmsFormatter.remainingAmountMinorUnits(loan)
+            if (loan.isSettled || remaining <= 0L) {
+                settled++
+            } else {
+                when (loan.loanType) {
+                    FriendLoanType.LENT -> {
+                        toReceive = safeAdd(toReceive, remaining)
+                        activeLent++
+                    }
+                    FriendLoanType.BORROWED -> {
+                        toPay = safeAdd(toPay, remaining)
+                        activeBorrowed++
+                    }
+                }
+                val daysLeft = FriendLoanSmsFormatter.daysUntilReminder(loan.reminderDate, today)
+                if (daysLeft != null && daysLeft < 0L) {
+                    overdue++
+                }
+            }
+        }
+        return FriendLoanSummary(
+            toReceiveMinorUnits = toReceive,
+            toPayMinorUnits = toPay,
+            netPositionMinorUnits = safeSubtract(toReceive, toPay),
+            activeLentCount = activeLent,
+            activeBorrowedCount = activeBorrowed,
+            settledCount = settled,
+            overdueCount = overdue
+        )
     }
 
     fun calculateDateRange(
@@ -402,7 +487,8 @@ object FinancialCalculator {
 
     fun calculateAccountReport(
         accounts: List<Account>,
-        allTransactions: List<Transaction>
+        allTransactions: List<Transaction>,
+        friendLoans: List<FriendLoan> = emptyList()
     ): List<AccountReportRow> {
         return accounts.map { account ->
             var inc = 0L
@@ -432,10 +518,7 @@ object FinancialCalculator {
                     }
                 }
             }
-            val balance = safeAdd(
-                safeSubtract(safeAdd(account.openingBalanceMinorUnits, inc), exp),
-                safeSubtract(inTr, outTr)
-            )
+            val balance = calculateAccountBalance(account, allTransactions, friendLoans)
             AccountReportRow(
                 account = account,
                 computedBalanceMinorUnits = balance,

@@ -12,6 +12,7 @@ import com.moneymanager.app.core.domain.YearlyReport
 import com.moneymanager.app.core.model.Account
 import com.moneymanager.app.core.model.AppSettings
 import com.moneymanager.app.core.model.Category
+import com.moneymanager.app.core.model.PrivacyVisibilityState
 import com.moneymanager.app.core.model.Transaction
 import com.moneymanager.app.core.model.TransactionType
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -59,6 +60,7 @@ data class ReportsUiState(
     val accounts: List<Account> = emptyList(),
     val categories: List<Category> = emptyList(),
     val settings: AppSettings = AppSettings(),
+    val isHidden: Boolean = false,
     val allTransactions: List<Transaction> = emptyList()
 )
 
@@ -75,6 +77,7 @@ class ReportsViewModel @Inject constructor(
 
     val uiState: StateFlow<ReportsUiState> = combine(
         financeRepository.snapshot,
+        financeRepository.visibility,
         _tab,
         _month,
         _year,
@@ -82,11 +85,12 @@ class ReportsViewModel @Inject constructor(
         _custom
     ) { values ->
         val snapshot = values[0] as com.moneymanager.app.core.model.FinanceSnapshot
-        val tab = values[1] as ReportTab
-        val month = values[2] as YearMonth
-        val year = values[3] as Int
-        val catType = values[4] as TransactionType
-        val custom = values[5] as CustomReportFilter
+        val visibility = values[1] as PrivacyVisibilityState
+        val tab = values[2] as ReportTab
+        val month = values[3] as YearMonth
+        val year = values[4] as Int
+        val catType = values[5] as TransactionType
+        val custom = values[6] as CustomReportFilter
 
         val monthTx = FinancialCalculator.filterByDateRange(
             snapshot.transactions,
@@ -105,7 +109,11 @@ class ReportsViewModel @Inject constructor(
             snapshot.categories,
             catType
         )
-        val accountRows = FinancialCalculator.calculateAccountReport(snapshot.accounts, snapshot.transactions)
+        val accountRows = FinancialCalculator.calculateAccountReport(
+            snapshot.accounts,
+            snapshot.transactions,
+            snapshot.friendLoans
+        )
         val paymentRows = FinancialCalculator.calculatePaymentMethodReport(monthTx)
 
         val customTx = FinancialCalculator.filterByDateRange(
@@ -141,6 +149,7 @@ class ReportsViewModel @Inject constructor(
             accounts = snapshot.accounts,
             categories = snapshot.categories,
             settings = snapshot.settings,
+            isHidden = visibility.reportsHidden,
             allTransactions = snapshot.transactions
         )
     }.stateIn(
@@ -148,6 +157,8 @@ class ReportsViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = ReportsUiState()
     )
+
+    fun toggleVisibility() = financeRepository.toggleReportsVisibility()
 
     fun selectTab(tab: ReportTab) {
         _tab.value = tab

@@ -2,13 +2,27 @@ package com.moneymanager.app.core.designsystem
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.CurrencyRupee
+import androidx.compose.material.icons.rounded.Paid
 import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -37,89 +51,95 @@ fun BankLogoBadge(
     accountName: String,
     accountType: AccountType,
     fallbackColor: Long = 0xFF142B4A,
+    cashIconKey: String = "payments",
     size: Dp = 44.dp,
     modifier: Modifier = Modifier
 ) {
     val info = IndianBankCatalog.byCode(bankCode)
-    val primary = info?.let { Color(it.primaryColor) } ?: Color(fallbackColor)
+    val primary = if (accountType == AccountType.CASH) Color(fallbackColor) else info?.let { Color(it.primaryColor) } ?: Color(fallbackColor)
     val accent = info?.let { Color(it.accentColor) } ?: AppColors.Teal
     val shape = RoundedCornerShape(size * 0.28f)
 
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(shape)
-            .background(
-                if (accountType == AccountType.CASH && info == null) {
-                    Brush.linearGradient(listOf(AppColors.Income, Color(0xFF0D7A4E)))
-                } else {
-                    Brush.linearGradient(listOf(primary, primary.copy(alpha = 0.88f)))
-                }
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        when (bankCode?.lowercase()) {
-            "sbi" -> {
-                // Iconic keyhole ring motif inspired by SBI's geometric identity
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val c = Offset(this.size.width / 2f, this.size.height / 2f)
-                    val outer = this.size.minDimension * 0.36f
-                    val inner = this.size.minDimension * 0.13f
-                    drawCircle(color = Color.White, radius = outer, center = c)
-                    drawCircle(color = primary, radius = inner, center = Offset(c.x, c.y - inner * 0.25f))
-                    drawRect(
-                        color = primary,
-                        topLeft = Offset(c.x - inner * 0.38f, c.y),
-                        size = Size(inner * 0.76f, outer + 2f)
-                    )
-                }
-            }
-            "hdfc" -> {
-                // Clean architectural grid emblem
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val pad = this.size.minDimension * 0.20f
-                    val side = this.size.minDimension - pad * 2f
-                    val gap = side * 0.14f
-                    val cell = (side - gap) / 2f
-                    drawRect(Color.White, Offset(pad, pad), Size(side, side))
-                    drawRect(accent, Offset(pad + cell * 0.35f, pad + cell * 0.35f), Size(side - cell * 0.7f, side - cell * 0.7f))
-                    drawRect(primary, Offset(pad + side * 0.31f, pad + side * 0.31f), Size(side * 0.38f, side * 0.38f))
-                }
-            }
-            "axis" -> {
-                // Clean angular chevron triangle motif
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val w = this.size.width
-                    val h = this.size.height
-                    val p = Path().apply {
-                        moveTo(w * 0.5f, h * 0.18f)
-                        lineTo(w * 0.80f, h * 0.78f)
-                        lineTo(w * 0.62f, h * 0.78f)
-                        lineTo(w * 0.5f, h * 0.52f)
-                        lineTo(w * 0.38f, h * 0.78f)
-                        lineTo(w * 0.20f, h * 0.78f)
-                        close()
-                    }
-                    drawPath(p, color = Color.White)
-                }
-            }
-            "cash" -> {
-                Icon(
-                    imageVector = Icons.Rounded.Payments,
-                    contentDescription = "Cash",
-                    tint = Color.White,
-                    modifier = Modifier.size(size * 0.54f)
+    Box(modifier = modifier.size(size)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(shape)
+                .background(
+                    Brush.linearGradient(listOf(primary, primary.copy(alpha = 0.85f)))
                 )
-            }
-            else -> {
-                if (accountType == AccountType.CASH) {
+                .then(
+                    if (accountType == AccountType.CREDIT_CARD) {
+                        Modifier.border(
+                            width = (size.value * 0.045f).coerceIn(1f, 2f).dp,
+                            color = Color(0xFF7C3AED),
+                            shape = shape
+                        )
+                    } else Modifier
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            when {
+                accountType == AccountType.CASH || bankCode?.lowercase() == "cash" -> {
+                    val cashIcon = when (cashIconKey) {
+                        "currency_rupee" -> Icons.Rounded.CurrencyRupee
+                        "account_balance_wallet" -> Icons.Rounded.AccountBalanceWallet
+                        "savings" -> Icons.Rounded.Savings
+                        "paid" -> Icons.Rounded.Paid
+                        else -> Icons.Rounded.Payments
+                    }
                     Icon(
-                        imageVector = Icons.Rounded.Payments,
+                        imageVector = cashIcon,
                         contentDescription = "Cash",
                         tint = Color.White,
-                        modifier = Modifier.size(size * 0.54f)
+                        modifier = Modifier.size(size * 0.56f)
                     )
-                } else {
+                }
+                bankCode?.lowercase() == "sbi" -> {
+                    // Iconic keyhole ring motif inspired by SBI's geometric identity
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val c = Offset(this.size.width / 2f, this.size.height / 2f)
+                        val outer = this.size.minDimension * 0.36f
+                        val inner = this.size.minDimension * 0.13f
+                        drawCircle(color = Color.White, radius = outer, center = c)
+                        drawCircle(color = primary, radius = inner, center = Offset(c.x, c.y - inner * 0.25f))
+                        drawRect(
+                            color = primary,
+                            topLeft = Offset(c.x - inner * 0.38f, c.y),
+                            size = Size(inner * 0.76f, outer + 2f)
+                        )
+                    }
+                }
+                bankCode?.lowercase() == "hdfc" -> {
+                    // Clean architectural grid emblem
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val pad = this.size.minDimension * 0.20f
+                        val side = this.size.minDimension - pad * 2f
+                        val gap = side * 0.14f
+                        val cell = (side - gap) / 2f
+                        drawRect(Color.White, Offset(pad, pad), Size(side, side))
+                        drawRect(accent, Offset(pad + cell * 0.35f, pad + cell * 0.35f), Size(side - cell * 0.7f, side - cell * 0.7f))
+                        drawRect(primary, Offset(pad + side * 0.31f, pad + side * 0.31f), Size(side * 0.38f, side * 0.38f))
+                    }
+                }
+                bankCode?.lowercase() == "axis" -> {
+                    // Clean angular chevron triangle motif
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val w = this.size.width
+                        val h = this.size.height
+                        val p = Path().apply {
+                            moveTo(w * 0.5f, h * 0.18f)
+                            lineTo(w * 0.80f, h * 0.78f)
+                            lineTo(w * 0.62f, h * 0.78f)
+                            lineTo(w * 0.5f, h * 0.52f)
+                            lineTo(w * 0.38f, h * 0.78f)
+                            lineTo(w * 0.20f, h * 0.78f)
+                            close()
+                        }
+                        drawPath(p, color = Color.White)
+                    }
+                }
+                else -> {
                     // Subtle accent corner bar + crisp monogram text
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         drawRect(
@@ -143,6 +163,99 @@ fun BankLogoBadge(
                     )
                 }
             }
+        }
+        // Prominent corner card icon so Credit Card accounts are immediately distinguishable from the same bank's Bank account
+        if (accountType == AccountType.CREDIT_CARD && size >= 18.dp) {
+            val dotSize = (size * 0.42f).coerceIn(10.dp, 20.dp)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 2.dp, y = 2.dp)
+                    .size(dotSize)
+                    .clip(CircleShape)
+                    .background(Color(0xFF7C3AED))
+                    .border(1.2.dp, Color.White, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CreditCard,
+                    contentDescription = "Credit Card",
+                    tint = Color.White,
+                    modifier = Modifier.size(dotSize * 0.62f)
+                )
+            }
+        }
+    }
+}
+
+fun accountTypeAccentColor(type: AccountType): Color = when (type) {
+    AccountType.CREDIT_CARD -> Color(0xFF7C3AED) // Vivid Royal Purple
+    AccountType.CASH -> AppColors.Income         // Emerald
+    AccountType.WALLET -> Color(0xFFEA580C)      // Vibrant Orange
+    AccountType.FIXED_DEPOSIT, AccountType.RECURRING_DEPOSIT -> AppColors.Amber
+    else -> AppColors.Teal                       // Teal for Bank / Savings / Salary / Business / etc.
+}
+
+/**
+ * High-contrast pill distinguishing CREDIT CARD, BANK, SAVINGS, SALARY, WALLET, and CASH
+ * — especially when the same bank has both a Bank account and a Credit Card.
+ */
+@Composable
+fun AccountTypeHighlightBadge(
+    accountType: AccountType,
+    modifier: Modifier = Modifier
+) {
+    val isCard = accountType == AccountType.CREDIT_CARD
+    val isCash = accountType == AccountType.CASH
+    val accent = accountTypeAccentColor(accountType)
+    val label = when (accountType) {
+        AccountType.CREDIT_CARD -> "CREDIT CARD"
+        AccountType.BANK -> "BANK"
+        AccountType.SAVINGS -> "SAVINGS"
+        AccountType.SALARY -> "SALARY"
+        AccountType.CURRENT -> "CURRENT"
+        AccountType.BUSINESS -> "BUSINESS"
+        AccountType.JOINT -> "JOINT"
+        AccountType.FIXED_DEPOSIT -> "FD"
+        AccountType.RECURRING_DEPOSIT -> "RD"
+        AccountType.NRE_NRO -> "NRE/NRO"
+        AccountType.WALLET -> "WALLET"
+        AccountType.CASH -> "CASH"
+        AccountType.OTHER -> "ACCOUNT"
+    }
+    Surface(
+        color = if (isCard) accent else accent.copy(alpha = 0.16f),
+        shape = RoundedCornerShape(6.dp),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (isCard) {
+                Icon(
+                    imageVector = Icons.Rounded.CreditCard,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(11.dp)
+                )
+                Spacer(Modifier.width(3.dp))
+            } else if (!isCash) {
+                Icon(
+                    imageVector = Icons.Rounded.AccountBalance,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(10.dp)
+                )
+                Spacer(Modifier.width(3.dp))
+            }
+            Text(
+                text = label,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (isCard) Color.White else accent,
+                maxLines = 1
+            )
         }
     }
 }

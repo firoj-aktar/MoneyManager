@@ -18,28 +18,25 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,10 +51,16 @@ import androidx.compose.ui.unit.dp
 import com.moneymanager.app.core.common.DateTimeUtils
 import com.moneymanager.app.core.common.MoneyFormatter
 import com.moneymanager.app.core.designsystem.AppColors
+import com.moneymanager.app.core.designsystem.AppTextField
+import com.moneymanager.app.core.designsystem.BankLogoBadge
+import com.moneymanager.app.core.designsystem.ColorfulDateFieldCard
+import com.moneymanager.app.core.designsystem.ColorfulDatePickerDialog
+import com.moneymanager.app.core.designsystem.CompactInteractiveDialog
 import com.moneymanager.app.core.designsystem.ConfirmDialog
 import com.moneymanager.app.core.designsystem.EmptyStateView
 import com.moneymanager.app.core.designsystem.PremiumCard
 import com.moneymanager.app.core.designsystem.StatusPill
+import com.moneymanager.app.core.designsystem.highVisibilitySwitchColors
 import com.moneymanager.app.core.designsystem.tabular
 import com.moneymanager.app.core.designsystem.transactionTypeColor
 import com.moneymanager.app.core.model.PaymentMethod
@@ -65,7 +68,6 @@ import com.moneymanager.app.core.model.RecurrenceType
 import com.moneymanager.app.core.model.RecurringTransaction
 import com.moneymanager.app.core.model.TransactionType
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RecurringScreen(
     state: RecurringUiState,
@@ -89,8 +91,8 @@ fun RecurringScreen(
     onConfirmPending: (String) -> Unit,
     onSkipPending: (String) -> Unit,
     onCheckNow: () -> Unit,
-    onConsumeFeedback: () -> Unit,
-    onBack: () -> Unit
+    onToggleVisibility: () -> Unit = {},
+    onConsumeFeedback: () -> Unit
 ) {
     var showEditor by remember { mutableStateOf(false) }
     var editingRule by remember { mutableStateOf<RecurringTransaction?>(null) }
@@ -110,21 +112,6 @@ fun RecurringScreen(
     val catMap = remember(state.categories) { state.categories.associateBy { it.categoryId } }
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Recurring Transactions") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = onCheckNow) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Check due items")
-                    }
-                }
-            )
-        },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             FloatingActionButton(
@@ -145,12 +132,28 @@ fun RecurringScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                PremiumCard(containerColor = MaterialTheme.colorScheme.secondaryContainer) {
-                    Text(
-                        "Due recurring transactions are queued for review instead of being silently duplicated. Confirm or skip each occurrence safely.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
+                PremiumCard(containerColor = MaterialTheme.colorScheme.secondaryContainer, contentPadding = PaddingValues(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "Due recurring items are queued for review — never silently duplicated.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = onToggleVisibility) {
+                            Icon(
+                                imageVector = if (state.isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = "Toggle recurring amounts"
+                            )
+                        }
+                        IconButton(onClick = onCheckNow) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Check due items")
+                        }
+                    }
                 }
             }
 
@@ -168,16 +171,35 @@ fun RecurringScreen(
                             ) {
                                 Text(p.title, style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    MoneyFormatter.format(p.amountMinorUnits, currency),
+                                    MoneyFormatter.format(p.amountMinorUnits, currency, maskBalance = state.isHidden),
                                     style = MaterialTheme.typography.titleSmall.tabular(),
                                     color = transactionTypeColor(p.transactionType)
                                 )
                             }
-                            Text(
-                                "Due ${DateTimeUtils.formatDate(p.dueDate, dateFormat)} · ${accMap[p.accountId]?.accountName ?: "Account"}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            val pAcc = accMap[p.accountId]
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "Due ${DateTimeUtils.formatDate(p.dueDate, dateFormat)} · ",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (pAcc != null) {
+                                    BankLogoBadge(
+                                        bankCode = pAcc.bankCode,
+                                        accountName = pAcc.accountName,
+                                        accountType = pAcc.accountType,
+                                        fallbackColor = pAcc.accountColor,
+                                        cashIconKey = pAcc.accountIcon,
+                                        size = 16.dp
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                }
+                                Text(
+                                    pAcc?.accountName ?: "Account",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
                                     onClick = { onConfirmPending(p.occurrenceKey) },
@@ -220,14 +242,33 @@ fun RecurringScreen(
                                         Spacer(Modifier.width(6.dp))
                                         StatusPill(rule.recurrenceType.label, AppColors.Teal)
                                     }
-                                    Text(
-                                        "${catMap[rule.categoryId]?.name ?: rule.transactionType.label} · ${accMap[rule.accountId]?.accountName ?: "Account"}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    val rAcc = accMap[rule.accountId]
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            "${catMap[rule.categoryId]?.name ?: rule.transactionType.label} · ",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        if (rAcc != null) {
+                                            BankLogoBadge(
+                                                bankCode = rAcc.bankCode,
+                                                accountName = rAcc.accountName,
+                                                accountType = rAcc.accountType,
+                                                fallbackColor = rAcc.accountColor,
+                                                cashIconKey = rAcc.accountIcon,
+                                                size = 16.dp
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                        }
+                                        Text(
+                                            rAcc?.accountName ?: "Account",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                                 Text(
-                                    MoneyFormatter.format(rule.amountMinorUnits, currency),
+                                    MoneyFormatter.format(rule.amountMinorUnits, currency, maskBalance = state.isHidden),
                                     style = MaterialTheme.typography.titleSmall.tabular(),
                                     color = transactionTypeColor(rule.transactionType)
                                 )
@@ -245,7 +286,8 @@ fun RecurringScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Switch(
                                         checked = rule.isActive,
-                                        onCheckedChange = { onToggleActive(rule.recurringId, it) }
+                                        onCheckedChange = { onToggleActive(rule.recurringId, it) },
+                                        colors = highVisibilitySwitchColors(AppColors.Income)
                                     )
                                     IconButton(onClick = { deleteRuleId = rule.recurringId }) {
                                         Icon(Icons.Rounded.Delete, contentDescription = "Delete rule", tint = AppColors.Expense)
@@ -281,95 +323,9 @@ fun RecurringScreen(
         var method by remember { mutableStateOf(editingRule?.paymentMethod ?: PaymentMethod.BANK_TRANSFER) }
         var notes by remember { mutableStateOf(editingRule?.notes ?: "") }
 
-        AlertDialog(
-            onDismissRequest = { showEditor = false },
-            title = { Text(if (editingRule == null) "New Recurring Rule" else "Edit Recurring Rule") },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .height(400.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title (e.g. Monthly Rent)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(
-                        value = amount,
-                        onValueChange = { amount = it },
-                        label = { Text("Amount (${currency.symbol})") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TransactionType.entries.forEach { t ->
-                            FilterChip(
-                                selected = type == t,
-                                onClick = {
-                                    type = t
-                                    categoryId = state.categories.firstOrNull { it.type == t }?.categoryId
-                                },
-                                label = { Text(t.label) }
-                            )
-                        }
-                    }
-                    Text("Account", style = MaterialTheme.typography.labelMedium)
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        activeAccounts.forEach { acc ->
-                            FilterChip(
-                                selected = accountId == acc.accountId,
-                                onClick = { accountId = acc.accountId },
-                                label = { Text(acc.accountName) }
-                            )
-                        }
-                    }
-                    if (type == TransactionType.TRANSFER) {
-                        Text("Destination Account", style = MaterialTheme.typography.labelMedium)
-                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            activeAccounts.filter { it.accountId != accountId }.forEach { acc ->
-                                FilterChip(
-                                    selected = destAccountId == acc.accountId,
-                                    onClick = { destAccountId = acc.accountId },
-                                    label = { Text(acc.accountName) }
-                                )
-                            }
-                        }
-                    } else {
-                        Text("Category", style = MaterialTheme.typography.labelMedium)
-                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            state.categories.filter { it.type == type }.forEach { cat ->
-                                FilterChip(
-                                    selected = categoryId == cat.categoryId,
-                                    onClick = { categoryId = cat.categoryId },
-                                    label = { Text(cat.name) }
-                                )
-                            }
-                        }
-                    }
-                    Text("Frequency", style = MaterialTheme.typography.labelMedium)
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        RecurrenceType.entries.forEach { r ->
-                            FilterChip(
-                                selected = recurrence == r,
-                                onClick = { recurrence = r },
-                                label = { Text(r.label) }
-                            )
-                        }
-                    }
-                    if (recurrence == RecurrenceType.CUSTOM_DAYS) {
-                        OutlinedTextField(
-                            value = customDays,
-                            onValueChange = { customDays = it },
-                            label = { Text("Interval (days)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    OutlinedTextField(value = startDate, onValueChange = { startDate = it }, label = { Text("Start Date (YYYY-MM-DD)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = endDate, onValueChange = { endDate = it }, label = { Text("End Date (optional, YYYY-MM-DD)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes (optional)") }, modifier = Modifier.fillMaxWidth())
-                }
-            },
+        CompactInteractiveDialog(
+            title = if (editingRule == null) "New Recurring Rule" else "Edit Recurring Rule",
+            onDismiss = { showEditor = false },
             confirmButton = {
                 Button(
                     onClick = {
@@ -380,11 +336,167 @@ fun RecurringScreen(
                         showEditor = false
                     },
                     enabled = title.isNotBlank() && amount.isNotBlank() && accountId.isNotBlank(),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                    modifier = Modifier.height(36.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
-                ) { Text("Save") }
+                ) { Text("Save", style = MaterialTheme.typography.labelMedium) }
             },
-            dismissButton = { TextButton(onClick = { showEditor = false }) { Text("Cancel") } }
-        )
+            dismissButton = {
+                TextButton(
+                    onClick = { showEditor = false },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.height(36.dp)
+                ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .height(360.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AppTextField(value = title, onValueChange = { title = it }, label = { Text("Title (e.g. Monthly Rent)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                AppTextField(
+                    value = amount,
+                    onValueChange = { amount = it },
+                    label = { Text("Amount (${currency.symbol})") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TransactionType.entries.forEach { t ->
+                        FilterChip(
+                            selected = type == t,
+                            onClick = {
+                                type = t
+                                categoryId = state.categories.firstOrNull { it.type == t }?.categoryId
+                            },
+                            label = { Text(t.label) }
+                        )
+                    }
+                }
+                Text("Account", style = MaterialTheme.typography.labelMedium)
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    activeAccounts.forEach { acc ->
+                        FilterChip(
+                            selected = accountId == acc.accountId,
+                            onClick = { accountId = acc.accountId },
+                            leadingIcon = {
+                                BankLogoBadge(
+                                    bankCode = acc.bankCode,
+                                    accountName = acc.accountName,
+                                    accountType = acc.accountType,
+                                    fallbackColor = acc.accountColor,
+                                    cashIconKey = acc.accountIcon,
+                                    size = 18.dp
+                                )
+                            },
+                            label = { Text(acc.accountName) }
+                        )
+                    }
+                }
+                if (type == TransactionType.TRANSFER) {
+                    Text("Destination Account", style = MaterialTheme.typography.labelMedium)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        activeAccounts.filter { it.accountId != accountId }.forEach { acc ->
+                            FilterChip(
+                                selected = destAccountId == acc.accountId,
+                                onClick = { destAccountId = acc.accountId },
+                                leadingIcon = {
+                                    BankLogoBadge(
+                                        bankCode = acc.bankCode,
+                                        accountName = acc.accountName,
+                                        accountType = acc.accountType,
+                                        fallbackColor = acc.accountColor,
+                                        cashIconKey = acc.accountIcon,
+                                        size = 18.dp
+                                    )
+                                },
+                                label = { Text(acc.accountName) }
+                            )
+                        }
+                    }
+                } else {
+                    Text("Category", style = MaterialTheme.typography.labelMedium)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        state.categories.filter { it.type == type }.forEach { cat ->
+                            FilterChip(
+                                selected = categoryId == cat.categoryId,
+                                onClick = { categoryId = cat.categoryId },
+                                label = { Text(cat.name) }
+                            )
+                        }
+                    }
+                }
+                Text("Frequency", style = MaterialTheme.typography.labelMedium)
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    RecurrenceType.entries.forEach { r ->
+                        FilterChip(
+                            selected = recurrence == r,
+                            onClick = { recurrence = r },
+                            label = { Text(r.label) }
+                        )
+                    }
+                }
+                if (recurrence == RecurrenceType.CUSTOM_DAYS) {
+                    AppTextField(
+                        value = customDays,
+                        onValueChange = { customDays = it },
+                        label = { Text("Interval (days)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                var showStartPicker by remember { mutableStateOf(false) }
+                var showEndPicker by remember { mutableStateOf(false) }
+                ColorfulDateFieldCard(
+                    label = "Start Date",
+                    dateIso = startDate,
+                    dateFormat = dateFormat,
+                    accent = AppColors.Teal,
+                    onClick = { showStartPicker = true }
+                )
+                ColorfulDateFieldCard(
+                    label = "End Date (Optional)",
+                    dateIso = endDate.ifBlank { null },
+                    dateFormat = dateFormat,
+                    placeholder = "No end date (repeats ongoing)",
+                    accent = AppColors.Indigo,
+                    onClear = { endDate = "" },
+                    onClick = { showEndPicker = true }
+                )
+                if (showStartPicker) {
+                    ColorfulDatePickerDialog(
+                        title = "Start Date",
+                        initialDateIso = startDate,
+                        dateFormat = dateFormat,
+                        onDismiss = { showStartPicker = false },
+                        onDateSelected = {
+                            startDate = it
+                            showStartPicker = false
+                        }
+                    )
+                }
+                if (showEndPicker) {
+                    ColorfulDatePickerDialog(
+                        title = "End Date",
+                        initialDateIso = endDate.ifBlank { null },
+                        dateFormat = dateFormat,
+                        allowClear = true,
+                        accentGradient = listOf(AppColors.DeepNavy, AppColors.Indigo),
+                        onDismiss = { showEndPicker = false },
+                        onDateSelected = {
+                            endDate = it
+                            showEndPicker = false
+                        },
+                        onClear = { endDate = "" }
+                    )
+                }
+                AppTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes (optional)") }, modifier = Modifier.fillMaxWidth())
+            }
+        }
     }
 
     deleteRuleId?.let { id ->

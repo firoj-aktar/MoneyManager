@@ -37,7 +37,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -61,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.moneymanager.app.core.designsystem.AppColors
+import com.moneymanager.app.core.designsystem.AppTextField
 import com.moneymanager.app.core.model.ThemeMode
 
 /**
@@ -228,7 +228,7 @@ fun AuthPortalScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     if (state.selectedTab == 1) {
-                        OutlinedTextField(
+                        AppTextField(
                             value = state.displayName,
                             onValueChange = onNameChange,
                             label = { Text("Full Name") },
@@ -239,7 +239,7 @@ fun AuthPortalScreen(
                         )
                     }
 
-                    OutlinedTextField(
+                    AppTextField(
                         value = state.phoneInput,
                         onValueChange = onPhoneChange,
                         label = { Text("Mobile Number") },
@@ -252,7 +252,7 @@ fun AuthPortalScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    OutlinedTextField(
+                    AppTextField(
                         value = state.passwordInput,
                         onValueChange = onPasswordChange,
                         label = { Text(if (state.selectedTab == 0) "Password / Passcode" else "Create Password / Passcode") },
@@ -274,7 +274,7 @@ fun AuthPortalScreen(
                     )
 
                     if (state.selectedTab == 1) {
-                        OutlinedTextField(
+                        AppTextField(
                             value = state.confirmPasswordInput,
                             onValueChange = onConfirmPasswordChange,
                             label = { Text("Confirm Password / Passcode") },

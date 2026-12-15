@@ -57,7 +57,15 @@ Each user registers and signs in offline with their **mobile number** and a **pa
   - Each registered user gets an independent random 256-bit AES **DEK (Data Encryption Key)** wrapped with that user's `kek` (AES-256-GCM + AAD bound to `userId`).
   - Each user's files live inside their own private subfolder: `filesDir/secure-data/users/<userId>/`.
   - User B's DEK cannot decrypt User A's files on disk (`AEADBadTagException`).
-- **Zero Data Visible While Logged Out**:
+- **Long-Term Session (Bound to Phone Boot) & Zero-Logout Until Sign Out / Reboot**:
+  - After signing in, the active session (`active-session.enc`, encrypted under Android Keystore AES-256-GCM) records the device's `Settings.Global.BOOT_COUNT` (with `elapsedRealtime` fallback).
+  - Closing or swiping the app away on the **same boot** keeps the user signed in without forcing mobile-number + password login again.
+  - **Restarting the phone** increments `BOOT_COUNT`, causing the app to delete `active-session.enc` and require full mobile-number + password login.
+  - **Manual Sign Out** deletes `active-session.enc`, clears the biometric pointer, wipes the DEK (`fill(0)`), and resets all in-memory data immediately.
+- **Optional 4-Digit Quick PIN & Biometric Unlock on Reopen**:
+  - Each account can independently enable a **4-digit Quick PIN** (hashed via PBKDF2-HMAC-SHA256 inside that user's `auth-config.enc`, with persistent exponential lockout) and/or **Biometric Unlock** in **Settings → Security & Privacy**.
+  - When enabled, reopening the app (or returning after the configured Auto-Lock Timeout) opens `AppLockScreen` with zero financial records loaded in memory until unlocked; users can always tap **Sign Out / Use Mobile Number** to switch accounts or reset a forgotten PIN.
+- **Zero Data Visible While Logged Out or Quick-Locked**:
   - On cold start, logout, or background auto-lock timeout, the app renders only `AuthPortalScreen` (blank Sign In / Create Account screen — no list of registered numbers, names, balances, or counts).
   - Login errors are generic (`"Invalid mobile number or password."`) to prevent account enumeration.
   - Logout and lock immediately zero the active in-memory DEK (`fill(0)`), detach the user's vault from `StorageRepository`, and reset `FinanceSnapshot` to empty.

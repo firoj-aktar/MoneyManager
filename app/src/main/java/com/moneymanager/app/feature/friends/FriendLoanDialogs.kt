@@ -1,0 +1,744 @@
+package com.moneymanager.app.feature.friends
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Contacts
+import androidx.compose.material.icons.rounded.PersonSearch
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Sms
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.moneymanager.app.core.common.DateTimeUtils
+import com.moneymanager.app.core.common.MoneyFormatter
+import com.moneymanager.app.core.designsystem.AppColors
+import com.moneymanager.app.core.designsystem.AppTextField
+import com.moneymanager.app.core.designsystem.AppSearchField
+import com.moneymanager.app.core.designsystem.BankLogoBadge
+import com.moneymanager.app.core.designsystem.ColorfulDateFieldCard
+import com.moneymanager.app.core.designsystem.ColorfulDatePickerDialog
+import com.moneymanager.app.core.designsystem.CompactInteractiveDialog
+import com.moneymanager.app.core.designsystem.InteractiveRadioOption
+import com.moneymanager.app.core.designsystem.highVisibilitySwitchColors
+import com.moneymanager.app.core.device.ContactEntry
+import com.moneymanager.app.core.domain.FriendLoanSmsFormatter
+import com.moneymanager.app.core.model.Account
+import com.moneymanager.app.core.model.CurrencyCode
+import com.moneymanager.app.core.model.DateFormatPreference
+import com.moneymanager.app.core.model.FriendLoan
+import com.moneymanager.app.core.model.FriendLoanType
+import java.time.temporal.ChronoUnit
+
+@Composable
+fun AddEditFriendLoanDialog(
+    existing: FriendLoan?,
+    activeAccounts: List<Account>,
+    currency: CurrencyCode,
+    dateFormat: DateFormatPreference,
+    pickedContact: ContactEntry?,
+    onConsumePickedContact: () -> Unit,
+    hasSmsPermission: Boolean,
+    onRequestSearchContacts: () -> Unit,
+    onRequestSystemContactPicker: () -> Unit,
+    onRequestSmsPermission: () -> Unit,
+    onDismiss: () -> Unit,
+    onSave: (FriendLoanFormInput) -> Unit
+) {
+    var loanType by remember { mutableStateOf(existing?.loanType ?: FriendLoanType.LENT) }
+    var friendName by remember { mutableStateOf(existing?.friendName ?: "") }
+    var phoneNumber by remember { mutableStateOf(existing?.phoneNumber ?: "") }
+    var isFromContacts by remember { mutableStateOf(existing?.isFromContacts ?: false) }
+    var amountInput by remember {
+        mutableStateOf(existing?.amountMinorUnits?.let { MoneyFormatter.minorToEditableString(it) } ?: "")
+    }
+    var accountId by remember {
+        mutableStateOf(existing?.accountId ?: activeAccounts.firstOrNull()?.accountId.orEmpty())
+    }
+    var loanDate by remember { mutableStateOf(existing?.loanDate ?: DateTimeUtils.todayIso()) }
+    var notes by remember { mutableStateOf(existing?.notes ?: "") }
+    var autoSmsEnabled by remember { mutableStateOf(existing?.autoSmsEnabled ?: true) }
+    var reminderDaysInput by remember { mutableStateOf((existing?.reminderAfterDays ?: 7).toString()) }
+    var customSms by remember { mutableStateOf(existing?.customSmsMessage ?: "") }
+    var sendSmsNow by remember { mutableStateOf(false) }
+    var setPhoneNotification by remember { mutableStateOf(existing?.loanType == FriendLoanType.BORROWED || existing == null) }
+    var showDatePicker by remember { mutableStateOf(false) }
+    var showReminderDatePicker by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pickedContact) {
+        if (pickedContact != null) {
+            friendName = pickedContact.name
+            phoneNumber = pickedContact.phoneNumber
+            isFromContacts = true
+            onConsumePickedContact()
+        }
+    }
+
+    val reminderDays = reminderDaysInput.toIntOrNull()?.coerceIn(1, 365) ?: 7
+    val previewReminderDate = FriendLoanSmsFormatter.computeReminderDate(loanDate, reminderDays)
+    val previewAmountMinor = MoneyFormatter.parseToMinorUnits(amountInput) ?: existing?.amountMinorUnits ?: 0L
+    val defaultPreviewMessage = FriendLoanSmsFormatter.buildDefaultMessage(
+        loanType = loanType,
+        friendName = friendName,
+        remainingMinorUnits = previewAmountMinor,
+        loanDateIso = loanDate,
+        reminderDateIso = previewReminderDate,
+        currency = currency,
+        dateFormat = dateFormat
+    )
+    val canSave = friendName.isNotBlank() &&
+        amountInput.isNotBlank() &&
+        accountId.isNotBlank() &&
+        (!autoSmsEnabled && !sendSmsNow || phoneNumber.isNotBlank())
+
+    val headerGradient = if (loanType == FriendLoanType.LENT) {
+        listOf(Color(0xFF991B1B), AppColors.Expense)
+    } else {
+        listOf(Color(0xFF0F5132), AppColors.Income)
+    }
+
+    CompactInteractiveDialog(
+        title = if (existing == null) "Add Lent / Borrow" else "Edit Lent / Borrow",
+        onDismiss = onDismiss,
+        headerGradientColors = headerGradient,
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(
+                        FriendLoanFormInput(
+                            existingId = existing?.loanId,
+                            loanType = loanType,
+                            friendName = friendName,
+                            phoneNumber = phoneNumber,
+                            isFromContacts = isFromContacts,
+                            amountInput = amountInput,
+                            accountId = accountId,
+                            loanDate = loanDate,
+                            notes = notes,
+                            autoSmsEnabled = autoSmsEnabled,
+                            reminderAfterDaysInput = reminderDays.toString(),
+                            customSmsMessage = customSms,
+                            sendSmsNow = sendSmsNow,
+                            setPhoneNotification = setPhoneNotification
+                        )
+                    )
+                },
+                enabled = canSave,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                modifier = Modifier.height(36.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (loanType == FriendLoanType.LENT) AppColors.Expense else AppColors.Income
+                )
+            ) {
+                Text(if (sendSmsNow) "Save & Send SMS" else "Save", style = MaterialTheme.typography.labelMedium)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.height(36.dp)
+            ) {
+                Text("Cancel", style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .heightIn(max = 460.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // First-line high-visibility Radio buttons: Lent vs Borrowed
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FriendLoanType.entries.forEach { t ->
+                    val selected = loanType == t
+                    val accent = if (t == FriendLoanType.LENT) AppColors.Expense else AppColors.Income
+                    InteractiveRadioOption(
+                        label = t.shortLabel,
+                        selected = selected,
+                        accent = accent,
+                        onClick = { loanType = t },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            // Contacts chooser row + Manual entry hint
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onRequestSearchContacts,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(34.dp)
+                ) {
+                    Icon(Icons.Rounded.PersonSearch, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Search Contacts", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onRequestSystemContactPicker,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(34.dp)
+                ) {
+                    Icon(Icons.Rounded.Contacts, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Phone Picker", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                }
+            }
+
+            AppTextField(
+                value = friendName,
+                onValueChange = {
+                    friendName = it
+                    isFromContacts = false
+                },
+                label = { Text("Person / Contact Name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            AppTextField(
+                value = phoneNumber,
+                onValueChange = {
+                    phoneNumber = it
+                    isFromContacts = false
+                },
+                label = { Text("Phone Number (for SIM SMS)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            AppTextField(
+                value = amountInput,
+                onValueChange = { amountInput = it },
+                label = { Text("Amount (${currency.symbol})") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            ColorfulDateFieldCard(
+                label = if (loanType == FriendLoanType.LENT) "Lent Date" else "Borrowed Date",
+                dateIso = loanDate,
+                dateFormat = dateFormat,
+                accent = if (loanType == FriendLoanType.LENT) AppColors.Expense else AppColors.Income,
+                onClick = { showDatePicker = true }
+            )
+
+            // Active Bank / Cash account selector
+            Text("Bank / Cash Account", style = MaterialTheme.typography.labelMedium)
+            if (activeAccounts.isEmpty()) {
+                Text(
+                    "Please add an active bank or cash account first.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppColors.Expense
+                )
+            } else {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    activeAccounts.forEach { acc ->
+                        val selected = acc.accountId == accountId
+                        FilterChip(
+                            selected = selected,
+                            onClick = { accountId = acc.accountId },
+                            leadingIcon = {
+                                BankLogoBadge(
+                                    bankCode = acc.bankCode,
+                                    accountName = acc.accountName,
+                                    accountType = acc.accountType,
+                                    fallbackColor = acc.accountColor,
+                                    cashIconKey = acc.accountIcon,
+                                    size = 18.dp
+                                )
+                            },
+                            label = { Text(acc.accountName, maxLines = 1) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = AppColors.Teal.copy(alpha = 0.2f),
+                                selectedLabelColor = AppColors.Teal
+                            )
+                        )
+                    }
+                }
+            }
+
+            AppTextField(
+                value = notes,
+                onValueChange = { notes = it },
+                label = { Text("Notes / Reason (optional)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            // SIM SMS Reminder configuration card
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Rounded.Sms, contentDescription = null, tint = AppColors.Teal, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Column {
+                                Text("Auto SMS Reminder via SIM", style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    "Sends automatically after chosen days",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = autoSmsEnabled,
+                            onCheckedChange = { autoSmsEnabled = it },
+                            colors = highVisibilitySwitchColors(AppColors.Teal)
+                        )
+                    }
+
+                    if (autoSmsEnabled) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(1, 3, 7, 15, 30).forEach { d ->
+                                FilterChip(
+                                    selected = reminderDaysInput == d.toString(),
+                                    onClick = { reminderDaysInput = d.toString() },
+                                    label = { Text("${d}d") }
+                                )
+                            }
+                        }
+                        ColorfulDateFieldCard(
+                            label = "Reminder SMS Date (in $reminderDays days)",
+                            dateIso = previewReminderDate,
+                            dateFormat = dateFormat,
+                            accent = AppColors.Teal,
+                            onClick = { showReminderDatePicker = true }
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("SMS Message (Editable)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(
+                            onClick = { customSms = defaultPreviewMessage },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            modifier = Modifier.height(26.dp)
+                        ) {
+                            Text("Fill / Edit Default", style = MaterialTheme.typography.labelSmall, color = AppColors.Teal)
+                        }
+                    }
+                    AppTextField(
+                        value = customSms,
+                        onValueChange = { customSms = it },
+                        label = { Text("Leave blank to auto-send default template") },
+                        placeholder = { Text(defaultPreviewMessage, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (existing == null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { sendSmsNow = !sendSmsNow }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = sendSmsNow,
+                                onCheckedChange = { sendSmsNow = it },
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = AppColors.Teal,
+                                    uncheckedColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                                )
+                            )
+                            Text(
+                                "Send SMS right now via SIM on save",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { setPhoneNotification = !setPhoneNotification }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = setPhoneNotification,
+                            onCheckedChange = { setPhoneNotification = it },
+                            colors = CheckboxDefaults.colors(
+                                checkedColor = AppColors.Indigo,
+                                uncheckedColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                            )
+                        )
+                        Text(
+                            "Also notify my phone on reminder date",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+
+                    if (!hasSmsPermission && (autoSmsEnabled || sendSmsNow)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "SMS permission required for SIM send.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AppColors.Warning,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = onRequestSmsPermission,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.height(28.dp)
+                            ) {
+                                Text("Allow SMS", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDatePicker) {
+        ColorfulDatePickerDialog(
+            title = if (loanType == FriendLoanType.LENT) "Lent Date" else "Borrowed Date",
+            initialDateIso = loanDate,
+            dateFormat = dateFormat,
+            accentGradient = headerGradient,
+            onDismiss = { showDatePicker = false },
+            onDateSelected = {
+                loanDate = it
+                showDatePicker = false
+            }
+        )
+    }
+
+    if (showReminderDatePicker) {
+        ColorfulDatePickerDialog(
+            title = "Reminder SMS Date",
+            initialDateIso = previewReminderDate,
+            dateFormat = dateFormat,
+            accentGradient = AppColors.HeaderGradient,
+            onDismiss = { showReminderDatePicker = false },
+            onDateSelected = { pickedIso ->
+                val base = DateTimeUtils.parseLocalDate(loanDate)
+                val target = DateTimeUtils.parseLocalDate(pickedIso)
+                if (base != null && target != null) {
+                    val diff = ChronoUnit.DAYS.between(base, target).toInt().coerceIn(1, 365)
+                    reminderDaysInput = diff.toString()
+                }
+                showReminderDatePicker = false
+            }
+        )
+    }
+}
+
+@Composable
+fun ContactPickerDialog(
+    contacts: List<ContactEntry>,
+    isLoading: Boolean,
+    onSearchChange: (String) -> Unit,
+    onSelect: (ContactEntry) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+
+    CompactInteractiveDialog(
+        title = "Select Contact",
+        onDismiss = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                modifier = Modifier.height(36.dp)
+            ) { Text("Close", style = MaterialTheme.typography.labelMedium) }
+        }
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Unified compact search field with right-side search icon
+            AppSearchField(
+                value = query,
+                onValueChange = {
+                    query = it
+                    onSearchChange(it)
+                },
+                placeholderText = "Search person name or number..."
+            )
+
+            if (isLoading) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(160.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = AppColors.Teal, modifier = Modifier.size(28.dp))
+                }
+            } else if (contacts.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(120.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "No matching contacts found. You can also type name & number manually.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 120.dp, max = 300.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    items(contacts, key = { "${it.id}_${it.phoneNumber}" }) { entry ->
+                        val initial = entry.name.trim().firstOrNull()?.uppercase() ?: "?"
+                        Surface(
+                            onClick = { onSelect(entry) },
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(AppColors.Teal.copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(initial, fontWeight = FontWeight.Bold, color = AppColors.Teal)
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(entry.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        if (entry.label.isNotBlank()) "${entry.phoneNumber} · ${entry.label}" else entry.phoneNumber,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FriendLoanPaymentDialog(
+    loan: FriendLoan,
+    activeAccounts: List<Account>,
+    currency: CurrencyCode,
+    dateFormat: DateFormatPreference,
+    onDismiss: () -> Unit,
+    onConfirm: (amountInput: String, accountId: String, date: String, note: String) -> Unit
+) {
+    val remaining = FriendLoanSmsFormatter.remainingAmountMinorUnits(loan)
+    var amountInput by remember { mutableStateOf(MoneyFormatter.minorToEditableString(remaining)) }
+    var accountId by remember {
+        mutableStateOf(
+            activeAccounts.find { it.accountId == loan.accountId }?.accountId
+                ?: activeAccounts.firstOrNull()?.accountId.orEmpty()
+        )
+    }
+    var payDate by remember { mutableStateOf(DateTimeUtils.todayIso()) }
+    var note by remember { mutableStateOf("") }
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    val title = if (loan.loanType == FriendLoanType.LENT) {
+        "Receive from ${loan.friendName}"
+    } else {
+        "Repay ${loan.friendName}"
+    }
+
+    CompactInteractiveDialog(
+        title = title,
+        onDismiss = onDismiss,
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(amountInput, accountId, payDate, note) },
+                enabled = amountInput.isNotBlank() && accountId.isNotBlank(),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                modifier = Modifier.height(36.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
+            ) { Text("Record Payment", style = MaterialTheme.typography.labelMedium) }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.height(36.dp)
+            ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
+        }
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "Remaining: ${MoneyFormatter.format(remaining, currency, maskBalance = false)}",
+                style = MaterialTheme.typography.labelLarge,
+                color = AppColors.Teal
+            )
+            AppTextField(
+                value = amountInput,
+                onValueChange = { amountInput = it },
+                label = { Text("Payment Amount (${currency.symbol})") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(
+                    selected = false,
+                    onClick = { amountInput = MoneyFormatter.minorToEditableString(remaining) },
+                    label = { Text("Full Remaining") }
+                )
+                FilterChip(
+                    selected = false,
+                    onClick = {
+                        val half = (remaining / 2L).coerceAtLeast(1L)
+                        amountInput = MoneyFormatter.minorToEditableString(half)
+                    },
+                    label = { Text("50%") }
+                )
+            }
+            Text("Bank / Cash Account", style = MaterialTheme.typography.labelMedium)
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                activeAccounts.forEach { acc ->
+                    FilterChip(
+                        selected = acc.accountId == accountId,
+                        onClick = { accountId = acc.accountId },
+                        leadingIcon = {
+                            BankLogoBadge(
+                                bankCode = acc.bankCode,
+                                accountName = acc.accountName,
+                                accountType = acc.accountType,
+                                fallbackColor = acc.accountColor,
+                                cashIconKey = acc.accountIcon,
+                                size = 18.dp
+                            )
+                        },
+                        label = { Text(acc.accountName, maxLines = 1) }
+                    )
+                }
+            }
+            ColorfulDateFieldCard(
+                label = "Payment Date",
+                dateIso = payDate,
+                dateFormat = dateFormat,
+                accent = AppColors.Teal,
+                onClick = { showDatePicker = true }
+            )
+            AppTextField(
+                value = note,
+                onValueChange = { note = it },
+                label = { Text("Note (optional)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+
+    if (showDatePicker) {
+        ColorfulDatePickerDialog(
+            title = "Payment Date",
+            initialDateIso = payDate,
+            dateFormat = dateFormat,
+            onDismiss = { showDatePicker = false },
+            onDateSelected = {
+                payDate = it
+                showDatePicker = false
+            }
+        )
+    }
+}

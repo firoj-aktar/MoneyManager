@@ -20,6 +20,7 @@ data class GoalsUiState(
     val goals: List<GoalProgress> = emptyList(),
     val totalSavedMinorUnits: Long = 0L,
     val settings: AppSettings = AppSettings(),
+    val isHidden: Boolean = false,
     val feedbackMessage: String? = null
 )
 
@@ -32,13 +33,15 @@ class GoalsViewModel @Inject constructor(
 
     val uiState: StateFlow<GoalsUiState> = combine(
         financeRepository.snapshot,
+        financeRepository.visibility,
         _feedback
-    ) { snapshot, feedback ->
+    ) { snapshot, vis, feedback ->
         val progressList = snapshot.savingsGoals.map { FinancialCalculator.calculateGoalProgress(it) }
         GoalsUiState(
             goals = progressList,
             totalSavedMinorUnits = snapshot.savingsGoals.sumOf { it.savedAmountMinorUnits },
             settings = snapshot.settings,
+            isHidden = vis.goalsHidden,
             feedbackMessage = feedback
         )
     }.stateIn(
@@ -46,6 +49,8 @@ class GoalsViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = GoalsUiState()
     )
+
+    fun toggleVisibility() = financeRepository.toggleGoalsVisibility()
 
     fun saveGoal(
         existingId: String?,

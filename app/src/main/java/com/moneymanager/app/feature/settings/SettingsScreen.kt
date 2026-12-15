@@ -24,19 +24,21 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -59,8 +61,17 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.moneymanager.app.BuildConfig
 import com.moneymanager.app.core.designsystem.AppColors
+import com.moneymanager.app.core.designsystem.AppTextField
+import com.moneymanager.app.core.designsystem.AppIcons
+import com.moneymanager.app.core.designsystem.BankLogoBadge
+import com.moneymanager.app.core.designsystem.CompactInteractiveDialog
+import com.moneymanager.app.core.designsystem.ConfirmDialog
 import com.moneymanager.app.core.designsystem.IconBadge
+import com.moneymanager.app.core.designsystem.InteractiveRadioOption
+import com.moneymanager.app.core.designsystem.LocalAppStrings
 import com.moneymanager.app.core.designsystem.PremiumCard
+import com.moneymanager.app.core.designsystem.highVisibilitySwitchColors
+import com.moneymanager.app.core.model.AppLanguage
 import com.moneymanager.app.core.model.AutoLockTimeout
 import com.moneymanager.app.core.model.CurrencyCode
 import com.moneymanager.app.core.model.DateFormatPreference
@@ -70,16 +81,32 @@ import com.moneymanager.app.core.model.ThemeMode
 fun SettingsScreen(
     state: SettingsUiState,
     onOpenAccounts: () -> Unit,
+    onOpenFriends: () -> Unit = {},
+    onOpenMess: () -> Unit = {},
     onOpenCategories: () -> Unit,
     onOpenGoals: () -> Unit,
     onOpenRecurring: () -> Unit,
     onOpenBackup: () -> Unit,
     onSetTheme: (ThemeMode) -> Unit,
+    onSetLanguage: (AppLanguage) -> Unit = {},
     onSetCurrency: (CurrencyCode) -> Unit,
     onSetDateFormat: (DateFormatPreference) -> Unit,
     onSetAutoLock: (AutoLockTimeout) -> Unit,
     onSetBiometric: (Boolean) -> Unit,
     onSetHideBalanceOnLaunch: (Boolean) -> Unit,
+    onSetHideBanksByDefault: (Boolean) -> Unit = {},
+    onSetHideIncomeByDefault: (Boolean) -> Unit = {},
+    onSetHideExpenseByDefault: (Boolean) -> Unit = {},
+    onSetHideSavingsByDefault: (Boolean) -> Unit = {},
+    onSetHideExpenseHistoryByDefault: (Boolean) -> Unit = {},
+    onSetHideIncomeHistoryByDefault: (Boolean) -> Unit = {},
+    onSetHideTransferHistoryByDefault: (Boolean) -> Unit = {},
+    onSetHideBudgetsByDefault: (Boolean) -> Unit = {},
+    onSetHideReportsByDefault: (Boolean) -> Unit = {},
+    onSetHideGoalsByDefault: (Boolean) -> Unit = {},
+    onSetHideRecurringByDefault: (Boolean) -> Unit = {},
+    onSetHideFriendsByDefault: (Boolean) -> Unit = {},
+    onSetHideMessByDefault: (Boolean) -> Unit = {},
     onSetScreenCaptureProtection: (Boolean) -> Unit,
     onSetDefaultAccount: (String?) -> Unit,
     onSetDefaultExpenseCategory: (String?) -> Unit,
@@ -92,6 +119,7 @@ fun SettingsScreen(
     onConsumeFeedback: () -> Unit
 ) {
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     val biometricAvailable = remember(context) {
@@ -119,8 +147,6 @@ fun SettingsScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item { Text("Settings", style = MaterialTheme.typography.headlineSmall) }
-
             // Signed-in Account Card
             state.activeUser?.let { user ->
                 item {
@@ -143,7 +169,7 @@ fun SettingsScreen(
                                     color = Color(0xFFCBD8E8)
                                 )
                             }
-                            TextButton(onClick = onLogout) {
+                            TextButton(onClick = { dialogMode = "confirm_logout" }) {
                                 Text("Sign Out", color = AppColors.TealLight)
                             }
                         }
@@ -156,11 +182,13 @@ fun SettingsScreen(
             item {
                 PremiumCard(contentPadding = PaddingValues(vertical = 4.dp)) {
                     Column {
-                        NavSettingRow("Accounts", "Cash, bank, wallet & archived accounts", Icons.Rounded.AccountBalance, AppColors.DeepNavy, onOpenAccounts)
-                        NavSettingRow("Categories", "Income & expense categories, icons & colors", Icons.Rounded.Category, AppColors.Teal, onOpenCategories)
-                        NavSettingRow("Savings Goals", "Targets & non-double-counted contributions", Icons.Rounded.Savings, AppColors.Savings, onOpenGoals)
-                        NavSettingRow("Recurring Rules", "Schedules & idempotent review queue", Icons.Rounded.EventRepeat, AppColors.Warning, onOpenRecurring)
-                        NavSettingRow("Backup & Storage Health", "Encrypted .mmbak export, restore & recovery", Icons.Rounded.Backup, AppColors.Income, onOpenBackup)
+                        NavSettingRow(strings.titleAccounts, "Cash, bank, wallet & active/deactivated accounts", Icons.Rounded.AccountBalance, AppColors.DeepNavy, onOpenAccounts)
+                        NavSettingRow(strings.titleLentBorrow, strings.lentBorrowSubtitle, Icons.Rounded.Groups, AppColors.Warning, onOpenFriends)
+                        NavSettingRow(strings.titleGroupCollections, strings.groupCollectionsSubtitle, Icons.Rounded.Restaurant, AppColors.Rose, onOpenMess)
+                        NavSettingRow(strings.titleCategories, "Income & expense categories, icons & colors", Icons.Rounded.Category, AppColors.Teal, onOpenCategories)
+                        NavSettingRow(strings.titleGoals, "Targets & non-double-counted contributions", Icons.Rounded.Savings, AppColors.Savings, onOpenGoals)
+                        NavSettingRow(strings.titleRecurring, "Schedules & idempotent review queue", Icons.Rounded.EventRepeat, AppColors.Warning, onOpenRecurring)
+                        NavSettingRow(strings.titleBackup, "Encrypted .mmbak export, restore & recovery", Icons.Rounded.Backup, AppColors.Income, onOpenBackup)
                     }
                 }
             }
@@ -170,20 +198,48 @@ fun SettingsScreen(
             item {
                 PremiumCard(contentPadding = PaddingValues(vertical = 4.dp)) {
                     Column {
-                        NavSettingRow("Theme", state.settings.themeMode.label, Icons.Rounded.Palette, AppColors.DeepNavy) { dialogMode = "theme" }
-                        NavSettingRow("Currency", state.settings.currency.label, Icons.Rounded.AccountBalance, AppColors.Teal) { dialogMode = "currency" }
-                        NavSettingRow("Date Format", state.settings.dateFormat.sampleLabel, Icons.Rounded.Info, AppColors.Savings) { dialogMode = "date" }
                         NavSettingRow(
-                            "Default Account",
-                            state.accounts.find { it.accountId == state.settings.defaultAccountId }?.accountName ?: "None",
-                            Icons.Rounded.AccountBalance,
-                            AppColors.DeepNavy
-                        ) { dialogMode = "default_acc" }
+                            strings.labelLanguage,
+                            "${state.settings.language.displayLabel} · ${strings.noteBengaliInputSupported}",
+                            Icons.Rounded.Language,
+                            AppColors.Indigo
+                        ) { dialogMode = "language" }
+                        NavSettingRow(strings.labelTheme, state.settings.themeMode.label, Icons.Rounded.Palette, AppColors.DeepNavy) { dialogMode = "theme" }
+                        NavSettingRow(strings.labelCurrency, state.settings.currency.label, Icons.Rounded.AccountBalance, AppColors.Teal) { dialogMode = "currency" }
+                        NavSettingRow(strings.labelDateFormat, state.settings.dateFormat.sampleLabel, Icons.Rounded.Info, AppColors.Savings) { dialogMode = "date" }
+                        val defaultAcc = state.accounts.find { it.accountId == state.settings.defaultAccountId }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { dialogMode = "default_acc" }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (defaultAcc != null) {
+                                BankLogoBadge(
+                                    bankCode = defaultAcc.bankCode,
+                                    accountName = defaultAcc.accountName,
+                                    accountType = defaultAcc.accountType,
+                                    fallbackColor = defaultAcc.accountColor,
+                                    cashIconKey = defaultAcc.accountIcon,
+                                    size = 36.dp
+                                )
+                            } else {
+                                IconBadge(icon = Icons.Rounded.AccountBalance, tint = AppColors.DeepNavy, size = 36.dp, iconSize = 18.dp)
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(strings.labelDefaultAccount, style = MaterialTheme.typography.titleSmall)
+                                Text(defaultAcc?.accountName ?: "None", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        val defaultCat = state.expenseCategories.find { it.categoryId == state.settings.defaultExpenseCategoryId }
                         NavSettingRow(
-                            "Default Expense Category",
-                            state.expenseCategories.find { it.categoryId == state.settings.defaultExpenseCategoryId }?.name ?: "None",
-                            Icons.Rounded.Category,
-                            AppColors.Expense
+                            strings.labelDefaultCategory,
+                            defaultCat?.name ?: "None",
+                            defaultCat?.let { AppIcons.byKey(it.icon) } ?: Icons.Rounded.Category,
+                            defaultCat?.let { Color(it.color) } ?: AppColors.Expense
                         ) { dialogMode = "default_cat" }
                     }
                 }
@@ -195,31 +251,53 @@ fun SettingsScreen(
                 PremiumCard(contentPadding = PaddingValues(vertical = 4.dp)) {
                     Column {
                         NavSettingRow(
-                            "Change Account Password",
-                            "Re-wraps your private vault encryption key",
+                            "Long-Term Session Active",
+                            "Stays signed in until Sign Out or phone restart",
+                            Icons.Rounded.Security,
+                            AppColors.Income
+                        ) {}
+                        NavSettingRow(
+                            if (state.activeUser?.quickPinEnabled == true) "Change 4-Digit Quick PIN" else "Set Up 4-Digit Quick PIN",
+                            if (state.activeUser?.quickPinEnabled == true) "Enabled · Asked when reopening app" else "Optional · Fast 4-digit unlock on reopen",
                             Icons.Rounded.Lock,
                             AppColors.DeepNavy
-                        ) { dialogMode = "change_pwd" }
-                        NavSettingRow("Auto-Lock Timeout", state.settings.autoLockTimeout.label, Icons.Rounded.Security, AppColors.Teal) { dialogMode = "autolock" }
+                        ) { dialogMode = "pin_setup" }
+                        if (state.activeUser?.quickPinEnabled == true) {
+                            NavSettingRow(
+                                "Remove 4-Digit Quick PIN",
+                                "Requires current 4-digit PIN verification",
+                                Icons.Rounded.Lock,
+                                AppColors.Warning
+                            ) { dialogMode = "pin_disable" }
+                        }
                         SwitchSettingRow(
-                            title = "Biometric Quick Unlock",
-                            subtitle = if (biometricAvailable) "Unlock this account using fingerprint / face" else "No biometric enrolled on device",
+                            title = "Biometric Unlock on Reopen",
+                            subtitle = if (biometricAvailable) "Use fingerprint / face when reopening app" else "No biometric enrolled on device",
                             icon = Icons.Rounded.Fingerprint,
                             checked = state.activeUser?.biometricEnabled == true && biometricAvailable,
                             enabled = biometricAvailable,
                             onCheckedChange = onSetBiometric
                         )
-                        NavSettingRow("Lock Vault Now", "Wipes decrypted data & key from memory", Icons.Rounded.Lock, AppColors.DeepNavy, onLockNow)
-                        NavSettingRow("Sign Out / Switch Account", "Hides all data until next sign-in", Icons.AutoMirrored.Rounded.Logout, AppColors.Warning, onLogout)
-
-                        SwitchSettingRow(
-                            title = "Hide Balance on Launch",
-                            subtitle = "Mask balances until you tap the eye toggle",
-                            icon = Icons.Rounded.Security,
-                            checked = state.settings.hideBalanceOnLaunch,
-                            enabled = true,
-                            onCheckedChange = onSetHideBalanceOnLaunch
+                        if (state.activeUser?.quickPinEnabled == true || state.activeUser?.biometricEnabled == true) {
+                            NavSettingRow("Auto-Lock Timeout", state.settings.autoLockTimeout.label, Icons.Rounded.Security, AppColors.Teal) { dialogMode = "autolock" }
+                        }
+                        NavSettingRow(
+                            "Change Account Password",
+                            "Re-wraps your private vault encryption key",
+                            Icons.Rounded.Lock,
+                            AppColors.DeepNavy
+                        ) { dialogMode = "change_pwd" }
+                        NavSettingRow(
+                            "Lock Vault Now",
+                            if (state.activeUser?.quickPinEnabled == true || state.activeUser?.biometricEnabled == true)
+                                "Locks to 4-digit PIN / Biometric (keeps login)"
+                            else "Hides data and returns to sign-in",
+                            Icons.Rounded.Lock,
+                            AppColors.DeepNavy,
+                            onLockNow
                         )
+                        NavSettingRow("Sign Out / Switch Account", "Ends long-term login & hides all data", Icons.AutoMirrored.Rounded.Logout, AppColors.Warning) { dialogMode = "confirm_logout" }
+
                         SwitchSettingRow(
                             title = "Block Screenshots & Recents",
                             subtitle = "Enables Android FLAG_SECURE protection",
@@ -228,6 +306,29 @@ fun SettingsScreen(
                             enabled = true,
                             onCheckedChange = onSetScreenCaptureProtection
                         )
+                    }
+                }
+            }
+
+            // Default Show / Hide Privacy Controls for Every Section
+            item { Text("Default Show / Hide (Privacy)", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            item {
+                PremiumCard(contentPadding = PaddingValues(vertical = 4.dp)) {
+                    Column {
+                        VisibilityDefaultSwitch("Total / Remaining Money", state.settings.hideBalanceOnLaunch, onSetHideBalanceOnLaunch, tint = AppColors.DeepNavy)
+                        VisibilityDefaultSwitch("Bank & Cash Amounts", state.settings.hideBanksByDefault, onSetHideBanksByDefault, "Applies to bank subtotals & all current/new cards", tint = AppColors.Teal)
+                        VisibilityDefaultSwitch("Income Summary Card", state.settings.hideIncomeByDefault, onSetHideIncomeByDefault, tint = AppColors.Income)
+                        VisibilityDefaultSwitch("Expense Summary Card", state.settings.hideExpenseByDefault, onSetHideExpenseByDefault, tint = AppColors.Expense)
+                        VisibilityDefaultSwitch("Net Savings Card", state.settings.hideSavingsByDefault, onSetHideSavingsByDefault, tint = AppColors.Savings)
+                        VisibilityDefaultSwitch("History · Expenses", state.settings.hideExpenseHistoryByDefault, onSetHideExpenseHistoryByDefault, "Default for new expenses & updates current list", tint = AppColors.Rose)
+                        VisibilityDefaultSwitch("History · Incomes", state.settings.hideIncomeHistoryByDefault, onSetHideIncomeHistoryByDefault, "Default for new incomes & updates current list", tint = AppColors.Emerald)
+                        VisibilityDefaultSwitch("History · Transfers", state.settings.hideTransferHistoryByDefault, onSetHideTransferHistoryByDefault, "Default for new transfers & updates current list", tint = AppColors.Indigo)
+                        VisibilityDefaultSwitch("Budgets", state.settings.hideBudgetsByDefault, onSetHideBudgetsByDefault, tint = AppColors.Amber)
+                        VisibilityDefaultSwitch("Reports & Analytics", state.settings.hideReportsByDefault, onSetHideReportsByDefault, tint = Color(0xFF0284C7))
+                        VisibilityDefaultSwitch("Savings Goals", state.settings.hideGoalsByDefault, onSetHideGoalsByDefault, tint = Color(0xFF7C3AED))
+                        VisibilityDefaultSwitch("Recurring Rules", state.settings.hideRecurringByDefault, onSetHideRecurringByDefault, tint = Color(0xFFEA580C))
+                        VisibilityDefaultSwitch(strings.titleLentBorrow, state.settings.hideFriendsByDefault, onSetHideFriendsByDefault, "Applies to totals & current/new person cards", tint = Color(0xFFEC4899))
+                        VisibilityDefaultSwitch(strings.titleGroupCollections, state.settings.hideMessByDefault, onSetHideMessByDefault, tint = AppColors.Rose)
                     }
                 }
             }
@@ -247,6 +348,13 @@ fun SettingsScreen(
     }
 
     when (dialogMode) {
+        "language" -> RadioPickerDialog(
+            title = strings.labelLanguage,
+            options = AppLanguage.entries.map { it to it.displayLabel },
+            selected = state.settings.language,
+            onSelect = { onSetLanguage(it); dialogMode = null },
+            onDismiss = { dialogMode = null }
+        )
         "theme" -> RadioPickerDialog(
             title = "Application Theme",
             options = ThemeMode.entries.map { it to it.label },
@@ -280,167 +388,248 @@ fun SettingsScreen(
             options = listOf(null to "None") + state.accounts.map { it.accountId to it.accountName },
             selected = state.settings.defaultAccountId,
             onSelect = { onSetDefaultAccount(it); dialogMode = null },
-            onDismiss = { dialogMode = null }
+            onDismiss = { dialogMode = null },
+            leadingIcon = { accId ->
+                val acc = state.accounts.find { it.accountId == accId }
+                if (acc != null) {
+                    BankLogoBadge(
+                        bankCode = acc.bankCode,
+                        accountName = acc.accountName,
+                        accountType = acc.accountType,
+                        fallbackColor = acc.accountColor,
+                        cashIconKey = acc.accountIcon,
+                        size = 24.dp
+                    )
+                }
+            }
         )
         "default_cat" -> RadioPickerDialog(
             title = "Default Expense Category",
             options = listOf(null to "None") + state.expenseCategories.map { it.categoryId to it.name },
             selected = state.settings.defaultExpenseCategoryId,
             onSelect = { onSetDefaultExpenseCategory(it); dialogMode = null },
-            onDismiss = { dialogMode = null }
+            onDismiss = { dialogMode = null },
+            leadingIcon = { catId ->
+                val cat = state.expenseCategories.find { it.categoryId == catId }
+                if (cat != null) {
+                    IconBadge(icon = AppIcons.byKey(cat.icon), tint = Color(cat.color), size = 26.dp, iconSize = 14.dp)
+                }
+            }
         )
         "pin_setup" -> {
             var pin by remember { mutableStateOf("") }
             var confirm by remember { mutableStateOf("") }
-            AlertDialog(
-                onDismissRequest = { dialogMode = null },
-                title = { Text(if (state.pinEnabled) "Change PIN" else "Create App PIN") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Enter a 4–6 digit PIN. Only a salted PBKDF2-HMAC-SHA256 verifier is stored.", style = MaterialTheme.typography.bodySmall)
-                        OutlinedTextField(
-                            value = pin, onValueChange = { if (it.length <= 6) pin = it.filter(Char::isDigit) },
-                            label = { Text("New PIN") },
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                            singleLine = true, modifier = Modifier.fillMaxWidth()
-                        )
-                        OutlinedTextField(
-                            value = confirm, onValueChange = { if (it.length <= 6) confirm = it.filter(Char::isDigit) },
-                            label = { Text("Confirm PIN") },
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                            singleLine = true, modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                },
+            CompactInteractiveDialog(
+                title = if (state.activeUser?.quickPinEnabled == true) "Change 4-Digit Quick PIN" else "Set Up 4-Digit Quick PIN",
+                onDismiss = { dialogMode = null },
                 confirmButton = {
-                    Button(onClick = { onSetupOrChangePin(pin, confirm); dialogMode = null }) { Text("Save PIN") }
+                    Button(
+                        onClick = { onSetupOrChangePin(pin, confirm); dialogMode = null },
+                        enabled = pin.length == 4 && confirm.length == 4,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                        modifier = Modifier.height(36.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
+                    ) { Text("Save 4-Digit PIN", style = MaterialTheme.typography.labelMedium) }
                 },
-                dismissButton = { TextButton(onClick = { dialogMode = null }) { Text("Cancel") } }
-            )
-        }
-        "pin_disable" -> {
-            var pin by remember { mutableStateOf("") }
-            AlertDialog(
-                onDismissRequest = { dialogMode = null },
-                title = { Text("Disable PIN Lock") },
-                text = {
-                    OutlinedTextField(
-                        value = pin, onValueChange = { if (it.length <= 6) pin = it.filter(Char::isDigit) },
-                        label = { Text("Enter Current PIN") },
+                dismissButton = {
+                    TextButton(
+                        onClick = { dialogMode = null },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
+                }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Enter a 4-digit PIN to quickly unlock your account when reopening the app (only a salted PBKDF2-HMAC-SHA256 hash is stored).", style = MaterialTheme.typography.bodySmall)
+                    AppTextField(
+                        value = pin, onValueChange = { if (it.length <= 4) pin = it.filter(Char::isDigit) },
+                        label = { Text("4-Digit PIN") },
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         singleLine = true, modifier = Modifier.fillMaxWidth()
                     )
-                },
+                    AppTextField(
+                        value = confirm, onValueChange = { if (it.length <= 4) confirm = it.filter(Char::isDigit) },
+                        label = { Text("Confirm 4-Digit PIN") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true, modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+        "pin_disable" -> {
+            var pin by remember { mutableStateOf("") }
+            CompactInteractiveDialog(
+                title = "Remove 4-Digit Quick PIN",
+                onDismiss = { dialogMode = null },
+                headerGradientColors = listOf(Color(0xFF991B1B), AppColors.Expense),
                 confirmButton = {
-                    Button(onClick = { onDisablePin(pin); dialogMode = null }) { Text("Verify & Disable") }
+                    Button(
+                        onClick = { onDisablePin(pin); dialogMode = null },
+                        enabled = pin.length == 4,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                        modifier = Modifier.height(36.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.Expense)
+                    ) { Text("Verify & Remove", style = MaterialTheme.typography.labelMedium) }
                 },
-                dismissButton = { TextButton(onClick = { dialogMode = null }) { Text("Cancel") } }
-            )
+                dismissButton = {
+                    TextButton(
+                        onClick = { dialogMode = null },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
+                }
+            ) {
+                AppTextField(
+                    value = pin, onValueChange = { if (it.length <= 4) pin = it.filter(Char::isDigit) },
+                    label = { Text("Enter Current 4-Digit PIN") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    singleLine = true, modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
         "change_pwd" -> {
             var cur by remember { mutableStateOf("") }
             var nxt by remember { mutableStateOf("") }
             var conf by remember { mutableStateOf("") }
-            AlertDialog(
-                onDismissRequest = { dialogMode = null },
-                title = { Text("Change Account Password") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = cur, onValueChange = { cur = it },
-                            label = { Text("Current Password / Passcode") },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true, modifier = Modifier.fillMaxWidth()
-                        )
-                        OutlinedTextField(
-                            value = nxt, onValueChange = { nxt = it },
-                            label = { Text("New Password (min 6 chars)") },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true, modifier = Modifier.fillMaxWidth()
-                        )
-                        OutlinedTextField(
-                            value = conf, onValueChange = { conf = it },
-                            label = { Text("Confirm New Password") },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true, modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                },
+            CompactInteractiveDialog(
+                title = "Change Account Password",
+                onDismiss = { dialogMode = null },
                 confirmButton = {
-                    Button(onClick = { onChangePassword(cur, nxt, conf); dialogMode = null }) { Text("Update") }
+                    Button(
+                        onClick = { onChangePassword(cur, nxt, conf); dialogMode = null },
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                        modifier = Modifier.height(36.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
+                    ) { Text("Update", style = MaterialTheme.typography.labelMedium) }
                 },
-                dismissButton = { TextButton(onClick = { dialogMode = null }) { Text("Cancel") } }
-            )
+                dismissButton = {
+                    TextButton(
+                        onClick = { dialogMode = null },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
+                }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppTextField(
+                        value = cur, onValueChange = { cur = it },
+                        label = { Text("Current Password / Passcode") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true, modifier = Modifier.fillMaxWidth()
+                    )
+                    AppTextField(
+                        value = nxt, onValueChange = { nxt = it },
+                        label = { Text("New Password (min 6 chars)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true, modifier = Modifier.fillMaxWidth()
+                    )
+                    AppTextField(
+                        value = conf, onValueChange = { conf = it },
+                        label = { Text("Confirm New Password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true, modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
         }
         "clear_all" -> {
             var pwd by remember { mutableStateOf("") }
             var confirmText by remember { mutableStateOf("") }
-            AlertDialog(
-                onDismissRequest = { dialogMode = null },
-                title = { Text("Clear This Account's Data?") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            "This permanently deletes all accounts, transactions, budgets, and goals inside your signed-in account ONLY. Other mobile-number accounts on this device are unaffected. Type DELETE to confirm.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AppColors.Expense
-                        )
-                        OutlinedTextField(
-                            value = pwd, onValueChange = { pwd = it },
-                            label = { Text("Account Password / Passcode") },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true, modifier = Modifier.fillMaxWidth()
-                        )
-                        OutlinedTextField(
-                            value = confirmText, onValueChange = { confirmText = it },
-                            label = { Text("Type DELETE") },
-                            singleLine = true, modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                },
+            CompactInteractiveDialog(
+                title = "Clear This Account's Data?",
+                onDismiss = { dialogMode = null },
+                headerGradientColors = listOf(Color(0xFF991B1B), AppColors.Expense),
                 confirmButton = {
                     Button(
                         onClick = { onClearAllData(pwd); dialogMode = null },
                         enabled = confirmText == "DELETE" && pwd.isNotBlank(),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                        modifier = Modifier.height(36.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = AppColors.Expense)
-                    ) { Text("Erase My Data") }
+                    ) { Text("Erase My Data", style = MaterialTheme.typography.labelMedium) }
                 },
-                dismissButton = { TextButton(onClick = { dialogMode = null }) { Text("Cancel") } }
+                dismissButton = {
+                    TextButton(
+                        onClick = { dialogMode = null },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
+                }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "This permanently deletes all accounts, transactions, budgets, and goals inside your signed-in account ONLY. Other mobile-number accounts on this device are unaffected. Type DELETE to confirm.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppColors.Expense
+                    )
+                    AppTextField(
+                        value = pwd, onValueChange = { pwd = it },
+                        label = { Text("Account Password / Passcode") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true, modifier = Modifier.fillMaxWidth()
+                    )
+                    AppTextField(
+                        value = confirmText, onValueChange = { confirmText = it },
+                        label = { Text("Type DELETE") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+        "privacy" -> CompactInteractiveDialog(
+            title = "Privacy & Security Architecture",
+            onDismiss = { dialogMode = null },
+            confirmButton = {
+                TextButton(
+                    onClick = { dialogMode = null },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier.height(36.dp)
+                ) { Text("Close", style = MaterialTheme.typography.labelMedium) }
+            }
+        ) {
+            Text(
+                "• 100% offline: no INTERNET permission is declared.\n" +
+                    "• Multi-account isolation: each mobile number is stored only as a salted SHA-256 hash and gets its own encrypted vault folder (users/<userId>/) protected by a unique random 256-bit DEK.\n" +
+                    "• Strict privacy gate: no financial data is loaded or shown while signed out or locked; DEKs & caches are wiped on logout.\n" +
+                    "• Zero databases: no SQLite, Room, Realm, or cloud backend.\n" +
+                    "• Atomic writes with fsync, post-write validation, and .bak recovery.\n" +
+                    "• Android Auto Backup and cloud extraction are disabled.\n" +
+                    "• Login passwords use PBKDF2-HMAC-SHA256 (120,000 iterations) + per-account exponential lockout.\n" +
+                    "• Manual backups use a separate password + PBKDF2 (210,000 iterations).",
+                style = MaterialTheme.typography.bodySmall
             )
         }
-        "privacy" -> AlertDialog(
-            onDismissRequest = { dialogMode = null },
-            title = { Text("Privacy & Security Architecture") },
-            text = {
-                Text(
-                        "• 100% offline: no INTERNET permission is declared.\n" +
-                        "• Multi-account isolation: each mobile number is stored only as a salted SHA-256 hash and gets its own encrypted vault folder (users/<userId>/) protected by a unique random 256-bit DEK.\n" +
-                        "• Strict privacy gate: no financial data is loaded or shown while signed out or locked; DEKs & caches are wiped on logout.\n" +
-                        "• Zero databases: no SQLite, Room, Realm, or cloud backend.\n" +
-                        "• Atomic writes with fsync, post-write validation, and .bak recovery.\n" +
-                        "• Android Auto Backup and cloud extraction are disabled.\n" +
-                        "• Login passwords use PBKDF2-HMAC-SHA256 (120,000 iterations) + per-account exponential lockout.\n" +
-                        "• Manual backups use a separate password + PBKDF2 (210,000 iterations).",
-                    style = MaterialTheme.typography.bodySmall
-                )
+        "confirm_logout" -> ConfirmDialog(
+            title = "Sign Out?",
+            message = "Signing out ends your long-term session, locks all data, and clears pending auto-SMS schedules for privacy. You can sign back in anytime with your mobile number & password.",
+            confirmText = "Sign Out",
+            isDestructive = true,
+            onConfirm = {
+                dialogMode = null
+                onLogout()
             },
-            confirmButton = { TextButton(onClick = { dialogMode = null }) { Text("Close") } }
+            onDismiss = { dialogMode = null }
         )
-        "about" -> AlertDialog(
-            onDismissRequest = { dialogMode = null },
-            title = { Text("Money Manager") },
-            text = {
-                Text(
-                    "Version ${BuildConfig.VERSION_NAME}\n\n" +
-                        "Offline-first personal finance manager built with Kotlin, Jetpack Compose, Material 3, Hilt, Kotlinx Serialization, Vico Charts, and Android Keystore AES-256-GCM encrypted JSON files.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            },
-            confirmButton = { TextButton(onClick = { dialogMode = null }) { Text("OK") } }
-        )
+        "about" -> CompactInteractiveDialog(
+            title = "Money Manager",
+            onDismiss = { dialogMode = null },
+            confirmButton = {
+                TextButton(
+                    onClick = { dialogMode = null },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier.height(36.dp)
+                ) { Text("OK", style = MaterialTheme.typography.labelMedium) }
+            }
+        ) {
+            Text(
+                "Version ${BuildConfig.VERSION_NAME}\n\n" +
+                    "Offline-first personal finance manager built with Kotlin, Jetpack Compose, Material 3, Hilt, Kotlinx Serialization, Vico Charts, and Android Keystore AES-256-GCM encrypted JSON files.",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
     }
 }
 
@@ -470,12 +659,33 @@ private fun NavSettingRow(
 }
 
 @Composable
+private fun VisibilityDefaultSwitch(
+    title: String,
+    hideByDefault: Boolean,
+    onToggle: (Boolean) -> Unit,
+    extraNote: String? = null,
+    tint: Color = AppColors.Teal
+) {
+    val stateLabel = if (hideByDefault) "Default: Hidden" else "Default: Shown"
+    SwitchSettingRow(
+        title = title,
+        subtitle = if (extraNote != null) "$stateLabel · $extraNote" else stateLabel,
+        icon = if (hideByDefault) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+        tint = tint,
+        checked = hideByDefault,
+        enabled = true,
+        onCheckedChange = onToggle
+    )
+}
+
+@Composable
 private fun SwitchSettingRow(
     title: String,
     subtitle: String,
     icon: ImageVector,
     checked: Boolean,
     enabled: Boolean,
+    tint: Color = AppColors.Teal,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
@@ -484,13 +694,18 @@ private fun SwitchSettingRow(
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconBadge(icon = icon, tint = AppColors.Teal, size = 36.dp, iconSize = 18.dp)
+        IconBadge(icon = icon, tint = tint, size = 36.dp, iconSize = 18.dp)
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled,
+            colors = highVisibilitySwitchColors(tint)
+        )
     }
 }
 
@@ -500,28 +715,33 @@ private fun <T> RadioPickerDialog(
     options: List<Pair<T, String>>,
     selected: T,
     onSelect: (T) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    leadingIcon: (@Composable (T) -> Unit)? = null
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column {
-                options.forEach { (value, label) ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSelect(value) }
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(selected = value == selected, onClick = { onSelect(value) })
-                        Spacer(Modifier.width(6.dp))
-                        Text(label, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
+    CompactInteractiveDialog(
+        title = title,
+        onDismiss = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                modifier = Modifier.height(36.dp)
+            ) { Text("Close", style = MaterialTheme.typography.labelMedium) }
+        }
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            options.forEach { (value, label) ->
+                InteractiveRadioOption(
+                    label = label,
+                    selected = value == selected,
+                    accent = AppColors.Teal,
+                    onClick = { onSelect(value) },
+                    leadingContent = if (leadingIcon != null) {
+                        { leadingIcon(value) }
+                    } else null,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
-    )
+        }
+    }
 }

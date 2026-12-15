@@ -23,21 +23,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -45,7 +40,6 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,21 +56,22 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.moneymanager.app.core.common.MoneyFormatter
 import com.moneymanager.app.core.designsystem.AppColors
+import com.moneymanager.app.core.designsystem.AppTextField
 import com.moneymanager.app.core.designsystem.AppIcons
+import com.moneymanager.app.core.designsystem.CompactInteractiveDialog
 import com.moneymanager.app.core.designsystem.IconBadge
+import com.moneymanager.app.core.designsystem.InteractiveRadioOption
 import com.moneymanager.app.core.designsystem.PremiumCard
 import com.moneymanager.app.core.model.Category
 import com.moneymanager.app.core.model.DefaultCatalog
 import com.moneymanager.app.core.model.TransactionType
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CategoriesScreen(
     state: CategoriesUiState,
     onSaveCategory: (existingId: String?, name: String, type: TransactionType, icon: String, color: Long, monthlyBudget: String) -> Unit,
     onDeleteCategory: (categoryId: String, reassignToId: String?) -> Unit,
-    onConsumeFeedback: () -> Unit,
-    onBack: () -> Unit
+    onConsumeFeedback: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Expense, 1 = Income
     val activeType = if (selectedTab == 0) TransactionType.EXPENSE else TransactionType.INCOME
@@ -97,16 +92,6 @@ fun CategoriesScreen(
     }
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Categories") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                }
-            )
-        },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             FloatingActionButton(
@@ -194,39 +179,10 @@ fun CategoriesScreen(
         var chosenReassignId by remember(cat.categoryId) {
             mutableStateOf(alternatives.firstOrNull()?.categoryId)
         }
-        AlertDialog(
-            onDismissRequest = { deletingCategory = null },
-            title = { Text("Delete '${cat.name}'?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (usage == 0) {
-                        Text("This category is not used by any transactions and will be deleted cleanly.")
-                    } else if (alternatives.isEmpty()) {
-                        Text("This category is used by $usage transaction(s) and no other ${cat.type.label.lowercase()} category exists to reassign them to.")
-                    } else {
-                        Text("Used by $usage transaction(s). Choose a replacement category to reassign them before deleting:")
-                        Column(modifier = Modifier.height(180.dp)) {
-                            LazyColumn {
-                                items(alternatives, key = { it.categoryId }) { alt ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { chosenReassignId = alt.categoryId }
-                                            .padding(vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        RadioButton(
-                                            selected = chosenReassignId == alt.categoryId,
-                                            onClick = { chosenReassignId = alt.categoryId }
-                                        )
-                                        Text(alt.name, style = MaterialTheme.typography.bodyMedium)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            },
+        CompactInteractiveDialog(
+            title = "Delete '${cat.name}'?",
+            onDismiss = { deletingCategory = null },
+            headerGradientColors = listOf(Color(0xFF991B1B), AppColors.Expense),
             confirmButton = {
                 Button(
                     onClick = {
@@ -234,13 +190,47 @@ fun CategoriesScreen(
                         deletingCategory = null
                     },
                     enabled = usage == 0 || chosenReassignId != null,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                    modifier = Modifier.height(36.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = AppColors.Expense)
-                ) { Text(if (usage > 0) "Reassign & Delete" else "Delete") }
+                ) { Text(if (usage > 0) "Reassign & Delete" else "Delete", style = MaterialTheme.typography.labelMedium) }
             },
             dismissButton = {
-                TextButton(onClick = { deletingCategory = null }) { Text("Cancel") }
+                TextButton(
+                    onClick = { deletingCategory = null },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.height(36.dp)
+                ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
             }
-        )
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (usage == 0) {
+                    Text("This category is not used by any transactions and will be deleted cleanly.")
+                } else if (alternatives.isEmpty()) {
+                    Text("This category is used by $usage transaction(s) and no other ${cat.type.label.lowercase()} category exists to reassign them to.")
+                } else {
+                    Text("Used by $usage transaction(s). Choose a replacement category to reassign them before deleting:")
+                    Column(modifier = Modifier.height(180.dp)) {
+                        LazyColumn {
+                            items(alternatives, key = { it.categoryId }) { alt ->
+                                InteractiveRadioOption(
+                                    label = alt.name,
+                                    selected = chosenReassignId == alt.categoryId,
+                                    accent = Color(alt.color),
+                                    onClick = { chosenReassignId = alt.categoryId },
+                                    leadingContent = {
+                                        IconBadge(icon = AppIcons.byKey(alt.icon), tint = Color(alt.color), size = 24.dp, iconSize = 13.dp)
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -260,96 +250,101 @@ private fun CategoryEditorDialog(
         mutableStateOf(existing?.monthlyBudgetMinorUnits?.let { MoneyFormatter.minorToEditableString(it) } ?: "")
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (existing == null) "New Category" else "Edit Category") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Category Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (existing == null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(TransactionType.EXPENSE, TransactionType.INCOME).forEach { t ->
-                            FilterChip(
-                                selected = type == t,
-                                onClick = { type = t },
-                                label = { Text(t.label) }
-                            )
-                        }
-                    }
-                }
-                if (type == TransactionType.EXPENSE) {
-                    OutlinedTextField(
-                        value = budget,
-                        onValueChange = { budget = it },
-                        label = { Text("Default Monthly Budget ($currencySymbol, optional)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                Text("Color", style = MaterialTheme.typography.labelMedium)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    DefaultCatalog.categoryColors.forEach { c ->
-                        Box(
-                            modifier = Modifier
-                                .size(26.dp)
-                                .clip(CircleShape)
-                                .background(Color(c))
-                                .then(
-                                    if (color == c) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                    else Modifier
-                                )
-                                .clickable { color = c }
-                        )
-                    }
-                }
-                Text("Icon", style = MaterialTheme.typography.labelMedium)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    DefaultCatalog.categoryIcons.forEach { key ->
-                        val selected = icon == key
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(
-                                    if (selected) Color(color).copy(alpha = 0.25f)
-                                    else MaterialTheme.colorScheme.surfaceVariant
-                                )
-                                .clickable { icon = key },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                AppIcons.byKey(key),
-                                contentDescription = key,
-                                tint = if (selected) Color(color) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        },
+    CompactInteractiveDialog(
+        title = if (existing == null) "New Category" else "Edit Category",
+        onDismiss = onDismiss,
         confirmButton = {
             Button(
                 onClick = { onSave(name, type, icon, color, budget) },
                 enabled = name.isNotBlank(),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                modifier = Modifier.height(36.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
-            ) { Text("Save") }
+            ) { Text("Save", style = MaterialTheme.typography.labelMedium) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(
+                onClick = onDismiss,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.height(36.dp)
+            ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
         }
-    )
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Category Name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (existing == null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(TransactionType.EXPENSE, TransactionType.INCOME).forEach { t ->
+                        FilterChip(
+                            selected = type == t,
+                            onClick = { type = t },
+                            label = { Text(t.label) }
+                        )
+                    }
+                }
+            }
+            if (type == TransactionType.EXPENSE) {
+                AppTextField(
+                    value = budget,
+                    onValueChange = { budget = it },
+                    label = { Text("Default Monthly Budget ($currencySymbol, optional)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Text("Color", style = MaterialTheme.typography.labelMedium)
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                DefaultCatalog.categoryColors.forEach { c ->
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(Color(c))
+                            .then(
+                                if (color == c) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                else Modifier
+                            )
+                            .clickable { color = c }
+                    )
+                }
+            }
+            Text("Icon", style = MaterialTheme.typography.labelMedium)
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                DefaultCatalog.categoryIcons.forEach { key ->
+                    val selected = icon == key
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (selected) Color(color).copy(alpha = 0.25f)
+                                else MaterialTheme.colorScheme.surfaceVariant
+                            )
+                            .clickable { icon = key },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            AppIcons.byKey(key),
+                            contentDescription = key,
+                            tint = if (selected) Color(color) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

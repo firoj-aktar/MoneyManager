@@ -1,12 +1,19 @@
 package com.moneymanager.app.feature.backup
 
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.moneymanager.app.BuildConfig
+import com.moneymanager.app.core.data.AutoBackupCoordinator
 import com.moneymanager.app.core.data.FinanceRepository
+import com.moneymanager.app.core.device.SafBackupFileEntry
+import com.moneymanager.app.core.device.SafBackupFolderHelper
+import com.moneymanager.app.core.model.AutoBackupConfig
 import com.moneymanager.app.core.storage.DecryptedBackupPreview
 import com.moneymanager.app.core.storage.StorageHealthReport
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,13 +24,18 @@ data class BackupUiState(
     val isBusy: Boolean = false,
     val healthReport: StorageHealthReport? = null,
     val pendingPreview: DecryptedBackupPreview? = null,
+    val autoBackupConfig: AutoBackupConfig = AutoBackupConfig(),
+    val scannedFiles: List<SafBackupFileEntry> = emptyList(),
+    val scannedFolderName: String? = null,
     val statusMessage: String? = null,
     val errorMessage: String? = null
 )
 
 @HiltViewModel
 class BackupViewModel @Inject constructor(
-    private val financeRepository: FinanceRepository
+    @ApplicationContext private val appContext: Context,
+    private val financeRepository: FinanceRepository,
+    private val autoBackupCoordinator: AutoBackupCoordinator
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(BackupUiState())
@@ -31,6 +43,11 @@ class BackupViewModel @Inject constructor(
 
     init {
         runHealthCheck()
+        viewModelScope.launch {
+            financeRepository.autoBackupConfig.collect { cfg ->
+                _uiState.value = _uiState.value.copy(autoBackupConfig = cfg)
+            }
+        }
     }
 
     fun runHealthCheck() {
@@ -38,6 +55,127 @@ class BackupViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(isBusy = true, errorMessage = null)
             val report = financeRepository.runHealthCheck()
             _uiState.value = _uiState.value.copy(isBusy = false, healthReport = report)
+        }
+    }
+
+    fun enableAutoBackupFolder(
+        treeUri: Uri,
+        password: String,
+        confirmPassword: String
+    ) {
+        if (password.length < 8) {
+            _uiState.value = _uiState.value.copy(errorMessage = "Backup password must be at least 8 characters.")
+            return
+        }
+        if (password != confirmPassword) {
+            _uiState.value = _uiState.value.copy(errorMessage = "Passwords do not match.")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isBusy = true, errorMessage = null, statusMessage = null)
+            SafBackupFolderHelper.takePersistableReadWrite(appContext, treeUri)
+            val displayName = SafBackupFolderHelper.resolveFolderDisplayName(appContext, treeUri)
+            financeRepository.enableAutoBackup(
+                folderTreeUri = treeUri.toString(),
+                folderDisplayName = displayName,
+                backupPassword = password
+            ).onSuccess {
+                val backupRes = autoBackupCoordinator.runNow()
+                backupRes.onSuccess { txCount ->
+                    _uiState.value = _uiState.value.copy(
+                        isBusy = false,
+                        statusMessage = "Auto-backup enabled for '$displayName' & saved ($txCount transactions). Future changes update it automatically!"
+                    )
+                }.onFailure { err ->
+                    _uiState.value = _uiState.value.copy(
+                        isBusy = false,
+                        errorMessage = "Folder saved, but initial backup failed: ${err.message}"
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.value = _uiState.value.copy(
+                    isBusy = false,
+                    errorMessage = err.message ?: "Could not enable auto-backup folder."
+                )
+            }
+        }
+    }
+
+    fun runAutoBackupNow() {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isBusy = true, errorMessage = null, statusMessage = null)
+            autoBackupCoordinator.runNow()
+                .onSuccess { txCount ->
+                    _uiState.value = _uiState.value.copy(
+                        isBusy = false,
+                        statusMessage = "Auto-backup updated ($txCount transactions)."
+                    )
+                }
+                .onFailure { err ->
+                    _uiState.value = _uiState.value.copy(
+                        isBusy = false,
+                        errorMessage = err.message ?: "Auto-backup failed."
+                    )
+                }
+        }
+    }
+
+    fun disableAutoBackup() {
+        viewModelScope.launch {
+            financeRepository.disableAutoBackup()
+                .onSuccess {
+                    _uiState.value = _uiState.value.copy(
+                        statusMessage = "Auto-backup turned off. Existing backup files were kept safely."
+                    )
+                }
+                .onFailure { err ->
+                    _uiState.value = _uiState.value.copy(errorMessage = err.message ?: "Failed to disable auto-backup.")
+                }
+        }
+    }
+
+    fun scanFolderForBackups(treeUri: Uri) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isBusy = true, errorMessage = null, statusMessage = null)
+            SafBackupFolderHelper.takePersistableReadWrite(appContext, treeUri)
+            val folderName = SafBackupFolderHelper.resolveFolderDisplayName(appContext, treeUri)
+            val files = SafBackupFolderHelper.findBackupFiles(appContext, treeUri.toString())
+            if (files.isEmpty()) {
+                _uiState.value = _uiState.value.copy(
+                    isBusy = false,
+                    scannedFiles = emptyList(),
+                    scannedFolderName = folderName,
+                    errorMessage = "No .mmbak backup files found inside '$folderName'."
+                )
+            } else {
+                _uiState.value = _uiState.value.copy(
+                    isBusy = false,
+                    scannedFiles = files,
+                    scannedFolderName = folderName,
+                    statusMessage = "Found ${files.size} backup file(s) in '$folderName'. Select one to restore."
+                )
+            }
+        }
+    }
+
+    fun dismissScannedFiles() {
+        _uiState.value = _uiState.value.copy(scannedFiles = emptyList(), scannedFolderName = null)
+    }
+
+    fun readScannedBackup(entry: SafBackupFileEntry, onLoaded: (String) -> Unit) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isBusy = true, errorMessage = null)
+            SafBackupFolderHelper.readBackupFile(appContext, entry.uri)
+                .onSuccess { json ->
+                    _uiState.value = _uiState.value.copy(isBusy = false, scannedFiles = emptyList(), scannedFolderName = null)
+                    onLoaded(json)
+                }
+                .onFailure { err ->
+                    _uiState.value = _uiState.value.copy(
+                        isBusy = false,
+                        errorMessage = err.message ?: "Could not read backup file."
+                    )
+                }
         }
     }
 

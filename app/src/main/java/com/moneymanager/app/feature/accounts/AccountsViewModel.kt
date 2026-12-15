@@ -40,13 +40,15 @@ class AccountsViewModel @Inject constructor(
     ) { snapshot, masked, feedback ->
         val rows = FinancialCalculator.calculateAccountReport(
             snapshot.accounts,
-            snapshot.transactions
+            snapshot.transactions,
+            snapshot.friendLoans
         )
         AccountsUiState(
             rows = rows,
             totalActiveBalanceMinorUnits = FinancialCalculator.calculateTotalActiveBalance(
                 snapshot.accounts,
-                snapshot.transactions
+                snapshot.transactions,
+                snapshot.friendLoans
             ),
             settings = snapshot.settings,
             balanceMasked = masked,
@@ -63,7 +65,7 @@ class AccountsViewModel @Inject constructor(
         val openingMinor = if (input.openingBalanceInput.isBlank()) 0L
         else MoneyFormatter.parseToMinorUnits(input.openingBalanceInput)
         if (openingMinor == null) {
-            _feedback.value = "Enter a valid opening balance."
+            _feedback.value = "Enter a valid added money amount."
             return
         }
         val autoAmountMinor = if (input.autoDepositEnabled) {
@@ -155,9 +157,28 @@ class AccountsViewModel @Inject constructor(
         viewModelScope.launch {
             financeRepository.setAccountArchived(accountId, archived)
                 .onSuccess {
-                    _feedback.value = if (archived) "Account archived (history preserved)." else "Account restored."
+                    _feedback.value = if (archived) "Bank / account deactivated (history preserved)." else "Bank / account activated."
                 }
                 .onFailure { _feedback.value = it.message }
+        }
+    }
+
+    fun linkedRecordCount(accountId: String): Int =
+        financeRepository.countLinkedRecordsForAccount(accountId)
+
+    fun resetAddedMoney(accountId: String) {
+        viewModelScope.launch {
+            financeRepository.resetAccountOpeningBalance(accountId)
+                .onSuccess { _feedback.value = "Added money reset to 0." }
+                .onFailure { _feedback.value = it.message ?: "Failed to reset added money." }
+        }
+    }
+
+    fun deleteAccount(accountId: String) {
+        viewModelScope.launch {
+            financeRepository.deleteAccount(accountId)
+                .onSuccess { _feedback.value = "Account deleted permanently." }
+                .onFailure { _feedback.value = it.message ?: "Could not delete account." }
         }
     }
 

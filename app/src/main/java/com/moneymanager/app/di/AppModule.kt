@@ -3,6 +3,10 @@ package com.moneymanager.app.di
 import android.content.Context
 import com.moneymanager.app.core.common.AppDispatchers
 import com.moneymanager.app.core.common.DefaultAppDispatchers
+import com.moneymanager.app.core.device.AndroidSmsSender
+import com.moneymanager.app.core.device.SmsSender
+import com.moneymanager.app.core.security.AndroidBootStateProvider
+import com.moneymanager.app.core.security.BootStateProvider
 import com.moneymanager.app.core.security.CryptoKeyProvider
 import com.moneymanager.app.core.security.KeyStoreManager
 import com.moneymanager.app.core.storage.FileManager
@@ -44,4 +48,14 @@ object AppModule {
     @Singleton
     fun provideCryptoKeyProvider(keyStoreManager: KeyStoreManager): CryptoKeyProvider =
         keyStoreManager
+
+    @Provides
+    @Singleton
+    fun provideBootStateProvider(provider: AndroidBootStateProvider): BootStateProvider =
+        provider
+
+    @Provides
+    @Singleton
+    fun provideSmsSender(sender: AndroidSmsSender): SmsSender =
+        sender
 }

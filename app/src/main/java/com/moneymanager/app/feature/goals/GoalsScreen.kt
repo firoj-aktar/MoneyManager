@@ -17,27 +17,24 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,7 +50,11 @@ import androidx.compose.ui.unit.dp
 import com.moneymanager.app.core.common.DateTimeUtils
 import com.moneymanager.app.core.common.MoneyFormatter
 import com.moneymanager.app.core.designsystem.AppColors
+import com.moneymanager.app.core.designsystem.AppTextField
 import com.moneymanager.app.core.designsystem.AppIcons
+import com.moneymanager.app.core.designsystem.ColorfulDateFieldCard
+import com.moneymanager.app.core.designsystem.ColorfulDatePickerDialog
+import com.moneymanager.app.core.designsystem.CompactInteractiveDialog
 import com.moneymanager.app.core.designsystem.ConfirmDialog
 import com.moneymanager.app.core.designsystem.EmptyStateView
 import com.moneymanager.app.core.designsystem.IconBadge
@@ -62,15 +63,14 @@ import com.moneymanager.app.core.designsystem.StatusPill
 import com.moneymanager.app.core.designsystem.tabular
 import com.moneymanager.app.core.model.SavingsGoal
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GoalsScreen(
     state: GoalsUiState,
     onSaveGoal: (existingId: String?, name: String, target: String, initialSaved: String, targetDate: String, description: String, icon: String, color: Long) -> Unit,
     onContribute: (goalId: String, amount: String, isWithdraw: Boolean, note: String) -> Unit,
     onDeleteGoal: (goalId: String) -> Unit,
-    onConsumeFeedback: () -> Unit,
-    onBack: () -> Unit
+    onToggleVisibility: () -> Unit = {},
+    onConsumeFeedback: () -> Unit
 ) {
     var showEditor by remember { mutableStateOf(false) }
     var editingGoal by remember { mutableStateOf<SavingsGoal?>(null) }
@@ -87,16 +87,6 @@ fun GoalsScreen(
 
     val currency = state.settings.currency
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Savings Goals") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                }
-            )
-        },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             FloatingActionButton(
@@ -119,13 +109,26 @@ fun GoalsScreen(
             item {
                 PremiumCard(containerColor = AppColors.DeepNavy) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Total Allocated to Goals",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color(0xFFCBD8E8)
+                            )
+                            IconButton(onClick = onToggleVisibility) {
+                                Icon(
+                                    imageVector = if (state.isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = "Toggle goals visibility",
+                                    tint = Color.White
+                                )
+                            }
+                        }
                         Text(
-                            "Total Allocated to Goals",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = Color(0xFFCBD8E8)
-                        )
-                        Text(
-                            MoneyFormatter.format(state.totalSavedMinorUnits, currency),
+                            MoneyFormatter.format(state.totalSavedMinorUnits, currency, maskBalance = state.isHidden),
                             style = MaterialTheme.typography.displaySmall.tabular(),
                             color = Color.White
                         )
@@ -206,7 +209,7 @@ fun GoalsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    "${MoneyFormatter.format(goal.savedAmountMinorUnits, currency)} / ${MoneyFormatter.format(goal.targetAmountMinorUnits, currency)}",
+                                    "${MoneyFormatter.format(goal.savedAmountMinorUnits, currency, maskBalance = state.isHidden)} / ${MoneyFormatter.format(goal.targetAmountMinorUnits, currency, maskBalance = state.isHidden)}",
                                     style = MaterialTheme.typography.bodySmall.tabular()
                                 )
                                 Text(
@@ -216,7 +219,7 @@ fun GoalsScreen(
                                 )
                             }
                             Text(
-                                if (gp.isCompleted) "Goal reached!" else "Remaining: ${MoneyFormatter.format(gp.remainingMinorUnits, currency)}",
+                                if (gp.isCompleted) "Goal reached!" else "Remaining: ${MoneyFormatter.format(gp.remainingMinorUnits, currency, maskBalance = state.isHidden)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -256,45 +259,10 @@ fun GoalsScreen(
         var initial by remember { mutableStateOf("") }
         var targetDate by remember { mutableStateOf(editingGoal?.targetDate ?: "") }
         var description by remember { mutableStateOf(editingGoal?.description ?: "") }
-        AlertDialog(
-            onDismissRequest = { showEditor = false },
-            title = { Text(if (editingGoal == null) "New Savings Goal" else "Edit Savings Goal") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Goal Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(
-                        value = target,
-                        onValueChange = { target = it },
-                        label = { Text("Target Amount (${currency.symbol})") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (editingGoal == null) {
-                        OutlinedTextField(
-                            value = initial,
-                            onValueChange = { initial = it },
-                            label = { Text("Initial Saved (${currency.symbol}, optional)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    OutlinedTextField(
-                        value = targetDate,
-                        onValueChange = { targetDate = it },
-                        label = { Text("Target Date (YYYY-MM-DD, optional)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = description,
-                        onValueChange = { description = it },
-                        label = { Text("Description (optional)") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
+        CompactInteractiveDialog(
+            title = if (editingGoal == null) "New Savings Goal" else "Edit Savings Goal",
+            onDismiss = { showEditor = false },
+            headerGradientColors = listOf(AppColors.DeepNavy, AppColors.Savings),
             confirmButton = {
                 Button(
                     onClick = {
@@ -306,37 +274,84 @@ fun GoalsScreen(
                         showEditor = false
                     },
                     enabled = name.isNotBlank() && target.isNotBlank(),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                    modifier = Modifier.height(36.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = AppColors.Savings)
-                ) { Text("Save") }
+                ) { Text("Save", style = MaterialTheme.typography.labelMedium) }
             },
-            dismissButton = { TextButton(onClick = { showEditor = false }) { Text("Cancel") } }
-        )
+            dismissButton = {
+                TextButton(
+                    onClick = { showEditor = false },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.height(36.dp)
+                ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppTextField(value = name, onValueChange = { name = it }, label = { Text("Goal Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                AppTextField(
+                    value = target,
+                    onValueChange = { target = it },
+                    label = { Text("Target Amount (${currency.symbol})") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (editingGoal == null) {
+                    AppTextField(
+                        value = initial,
+                        onValueChange = { initial = it },
+                        label = { Text("Initial Saved (${currency.symbol}, optional)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                var showTargetDatePicker by remember { mutableStateOf(false) }
+                ColorfulDateFieldCard(
+                    label = "Target Date (Optional)",
+                    dateIso = targetDate.ifBlank { null },
+                    dateFormat = state.settings.dateFormat,
+                    placeholder = "Tap to pick target date",
+                    accent = AppColors.Savings,
+                    onClear = { targetDate = "" },
+                    onClick = { showTargetDatePicker = true }
+                )
+                if (showTargetDatePicker) {
+                    ColorfulDatePickerDialog(
+                        title = "Goal Target Date",
+                        initialDateIso = targetDate.ifBlank { null },
+                        dateFormat = state.settings.dateFormat,
+                        allowClear = true,
+                        accentGradient = listOf(AppColors.DeepNavy, AppColors.Savings),
+                        onDismiss = { showTargetDatePicker = false },
+                        onDateSelected = {
+                            targetDate = it
+                            showTargetDatePicker = false
+                        },
+                        onClear = { targetDate = "" }
+                    )
+                }
+                AppTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("Description (optional)") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
     }
 
     contributeTarget?.let { (goal, isWithdraw) ->
         var amount by remember { mutableStateOf("") }
         var note by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { contributeTarget = null },
-            title = { Text(if (isWithdraw) "Withdraw from ${goal.goalName}" else "Contribute to ${goal.goalName}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = amount,
-                        onValueChange = { amount = it },
-                        label = { Text("Amount (${currency.symbol})") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = note,
-                        onValueChange = { note = it },
-                        label = { Text("Note (optional)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+        CompactInteractiveDialog(
+            title = if (isWithdraw) "Withdraw from ${goal.goalName}" else "Contribute to ${goal.goalName}",
+            onDismiss = { contributeTarget = null },
+            headerGradientColors = if (isWithdraw) {
+                listOf(Color(0xFF991B1B), AppColors.Expense)
+            } else {
+                listOf(AppColors.DeepNavy, AppColors.Savings)
             },
             confirmButton = {
                 Button(
@@ -344,11 +359,40 @@ fun GoalsScreen(
                         onContribute(goal.goalId, amount, isWithdraw, note)
                         contributeTarget = null
                     },
-                    enabled = amount.isNotBlank()
-                ) { Text(if (isWithdraw) "Remove" else "Add") }
+                    enabled = amount.isNotBlank(),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                    modifier = Modifier.height(36.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isWithdraw) AppColors.Expense else AppColors.Savings
+                    )
+                ) { Text(if (isWithdraw) "Remove" else "Add", style = MaterialTheme.typography.labelMedium) }
             },
-            dismissButton = { TextButton(onClick = { contributeTarget = null }) { Text("Cancel") } }
-        )
+            dismissButton = {
+                TextButton(
+                    onClick = { contributeTarget = null },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.height(36.dp)
+                ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppTextField(
+                    value = amount,
+                    onValueChange = { amount = it },
+                    label = { Text("Amount (${currency.symbol})") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                AppTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("Note (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
     }
 
     deletingGoalId?.let { id ->

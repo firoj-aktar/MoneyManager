@@ -6,8 +6,12 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.work.Configuration
+import com.moneymanager.app.core.data.AutoBackupCoordinator
 import com.moneymanager.app.core.data.FinanceRepository
+import com.moneymanager.app.core.data.FriendReminderSmsWorker
+import com.moneymanager.app.core.data.PaymentReminderWorker
 import com.moneymanager.app.core.data.RecurringWorker
+import com.moneymanager.app.core.device.LocalNotificationHelper
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +27,9 @@ class MoneyManagerApp : Application(), Configuration.Provider {
 
     @Inject
     lateinit var financeRepository: FinanceRepository
+
+    @Inject
+    lateinit var autoBackupCoordinator: AutoBackupCoordinator
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -46,6 +53,10 @@ class MoneyManagerApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         ProcessLifecycleOwner.get().lifecycle.addObserver(processLifecycleObserver)
+        LocalNotificationHelper.ensureChannel(this)
         RecurringWorker.schedule(this)
+        FriendReminderSmsWorker.schedulePeriodic(this)
+        PaymentReminderWorker.schedulePeriodic(this)
+        autoBackupCoordinator.start()
     }
 }

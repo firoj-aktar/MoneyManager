@@ -2,11 +2,14 @@ package com.moneymanager.app
 
 import com.moneymanager.app.core.common.AppDispatchers
 import com.moneymanager.app.core.data.FinanceRepository
+import com.moneymanager.app.core.device.NoOpSmsSender
 import com.moneymanager.app.core.model.AccountType
 import com.moneymanager.app.core.model.PaymentMethod
 import com.moneymanager.app.core.model.TransactionType
 import com.moneymanager.app.core.security.AccountVaultManager
 import com.moneymanager.app.core.security.AuthManager
+import com.moneymanager.app.core.security.BootSnapshot
+import com.moneymanager.app.core.security.BootStateProvider
 import com.moneymanager.app.core.security.EncryptionManager
 import com.moneymanager.app.core.security.SoftwareAesGcmKeyProvider
 import com.moneymanager.app.core.security.VaultAuthResult
@@ -51,7 +54,10 @@ class MultiAccountIsolationTest {
         val auth = AuthManager()
         val backup = BackupManager(storageRepo, rootStorage, json, dispatchers)
         val vaultMgr = AccountVaultManager()
-        val finRepo = FinanceRepository(storageRepo, rootStorage, recovery, auth, backup, vaultMgr)
+        val bootProvider = object : BootStateProvider {
+            override fun currentBootSnapshot() = BootSnapshot(bootCount = 1, bootEpochApproxMs = 1_000_000L)
+        }
+        val finRepo = FinanceRepository(storageRepo, rootStorage, recovery, auth, backup, vaultMgr, bootProvider, NoOpSmsSender)
         return Triple(finRepo, storageRepo, root)
     }
 
