@@ -92,6 +92,7 @@ import com.moneymanager.app.feature.accounts.AccountsScreen
 import com.moneymanager.app.feature.accounts.AccountsViewModel
 import com.moneymanager.app.feature.backup.BackupScreen
 import com.moneymanager.app.feature.backup.BackupViewModel
+import com.moneymanager.app.feature.backup.EnableAutoBackupPasswordDialog
 import com.moneymanager.app.feature.budgets.BudgetsScreen
 import com.moneymanager.app.feature.budgets.BudgetsViewModel
 import com.moneymanager.app.feature.categories.CategoriesScreen
@@ -758,8 +759,10 @@ fun MoneyManagerNavHost() {
                             onSetStatus = vm::setStatus,
                             onSetError = vm::setError,
                             onEnableAutoBackupFolder = vm::enableAutoBackupFolder,
+                            onEnableDownloadsAutoBackup = vm::enableDownloadsAutoBackup,
                             onRunAutoBackupNow = vm::runAutoBackupNow,
                             onDisableAutoBackup = vm::disableAutoBackup,
+                            onScanDownloadsForBackups = vm::scanDownloadsForBackups,
                             onScanFolderForBackups = vm::scanFolderForBackups,
                             onReadScannedBackup = vm::readScannedBackup,
                             onDismissScannedFiles = vm::dismissScannedFiles
@@ -782,6 +785,17 @@ fun MoneyManagerNavHost() {
                 }
             },
             onDismiss = { shellViewModel.dismissRestorePrompt() }
+        )
+    }
+
+    if (shellState.showAutoBackupSetupPrompt) {
+        EnableAutoBackupPasswordDialog(
+            title = "Turn On Automatic Backup?",
+            description = "Protect your accounts & transactions! Set a password (min 8 chars) to automatically save an encrypted .mmbak backup to Downloads/MoneyManagerBackups on every action — no folder picker needed.",
+            onDismiss = { shellViewModel.dismissAutoBackupSetupPrompt() },
+            onConfirm = { pwd, confirm ->
+                shellViewModel.enableDownloadsAutoBackup(pwd, confirm)
+            }
         )
     }
 

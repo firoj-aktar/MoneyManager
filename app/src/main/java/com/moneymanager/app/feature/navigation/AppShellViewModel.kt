@@ -3,6 +3,7 @@ package com.moneymanager.app.feature.navigation
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.moneymanager.app.core.data.AutoBackupCoordinator
 import com.moneymanager.app.core.data.FinanceRepository
 import com.moneymanager.app.core.device.LocalNotificationHelper
 import com.moneymanager.app.core.model.ActiveUserSession
@@ -22,13 +23,15 @@ data class AppShellUiState(
     val activeAccountCount: Int = 0,
     val totalTransactions: Int = 0,
     val settings: AppSettings = AppSettings(),
-    val showRestorePrompt: Boolean = false
+    val showRestorePrompt: Boolean = false,
+    val showAutoBackupSetupPrompt: Boolean = false
 )
 
 @HiltViewModel
 class AppShellViewModel @Inject constructor(
     @ApplicationContext private val appContext: Context,
-    private val financeRepository: FinanceRepository
+    private val financeRepository: FinanceRepository,
+    private val autoBackupCoordinator: AutoBackupCoordinator
 ) : ViewModel() {
 
     val uiState: StateFlow<AppShellUiState> = combine(
@@ -37,16 +40,20 @@ class AppShellViewModel @Inject constructor(
         financeRepository.settingsOnly,
         financeRepository.autoBackupConfig
     ) { user, snapshot, settingsOnly, autoBackupCfg ->
-        val looksEmpty = snapshot.isLoaded &&
-            snapshot.accounts.isEmpty() &&
-            snapshot.transactions.isEmpty() &&
-            snapshot.friendLoans.isEmpty()
+        val hasData = snapshot.accounts.isNotEmpty() ||
+            snapshot.transactions.isNotEmpty() ||
+            snapshot.friendLoans.isNotEmpty()
+        val looksEmpty = snapshot.isLoaded && !hasData
+        val showRestore = looksEmpty && !autoBackupCfg.dismissedRestorePrompt && !autoBackupCfg.enabled
+        val showAutoSetup = snapshot.isLoaded && hasData &&
+            !autoBackupCfg.enabled && !autoBackupCfg.dismissedAutoBackupPrompt && !showRestore
         AppShellUiState(
             activeUser = user,
             activeAccountCount = snapshot.accounts.count { it.isActive },
             totalTransactions = snapshot.transactions.size,
             settings = if (snapshot.isLoaded) snapshot.settings else settingsOnly,
-            showRestorePrompt = looksEmpty && !autoBackupCfg.dismissedRestorePrompt && !autoBackupCfg.enabled
+            showRestorePrompt = showRestore,
+            showAutoBackupSetupPrompt = showAutoSetup
         )
     }.stateIn(
         scope = viewModelScope,
@@ -57,6 +64,20 @@ class AppShellViewModel @Inject constructor(
     fun dismissRestorePrompt() {
         viewModelScope.launch {
             financeRepository.dismissRestorePrompt()
+        }
+    }
+
+    fun enableDownloadsAutoBackup(password: String, confirmPassword: String) {
+        if (password.length < 8 || password != confirmPassword) return
+        viewModelScope.launch {
+            financeRepository.enableDownloadsAutoBackup(password)
+                .onSuccess { autoBackupCoordinator.runNow() }
+        }
+    }
+
+    fun dismissAutoBackupSetupPrompt() {
+        viewModelScope.launch {
+            financeRepository.dismissAutoBackupSetupPrompt()
         }
     }
 

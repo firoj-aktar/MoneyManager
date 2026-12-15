@@ -2080,6 +2080,7 @@ class FinanceRepository @Inject constructor(
             _privacyMasked.value = _visibility.value.totalBalanceHidden
             if (_snapshot.value.isLoaded) {
                 _snapshot.value = _snapshot.value.copy(settings = updated)
+                _autoBackupVersion.value = _autoBackupVersion.value + 1L
             }
             updated
         }
@@ -2175,21 +2176,82 @@ class FinanceRepository @Inject constructor(
     ): Result<AutoBackupConfig> = opMutex.withLock {
         runCatching {
             require(folderTreeUri.isNotBlank()) { "Select a backup folder first." }
-            require(backupPassword.length >= 8) { "Backup password must be at least 8 characters." }
-            val current = storageRepository.getAutoBackupConfig()
-            val updated = current.copy(
-                enabled = true,
+            saveAutoBackupConfigLocked(
+                useDownloadsMediaStore = false,
                 folderTreeUri = folderTreeUri,
                 folderDisplayName = folderDisplayName.ifBlank { "Selected Backup Folder" },
-                fileName = fileName.ifBlank { "money_manager_auto_backup.mmbak" },
                 backupPassword = backupPassword,
-                lastBackupError = null,
-                dismissedRestorePrompt = true,
+                fileName = fileName
+            )
+        }
+    }
+
+    suspend fun enableDownloadsAutoBackup(
+        backupPassword: String,
+        fileName: String = "money_manager_auto_backup.mmbak"
+    ): Result<AutoBackupConfig> = opMutex.withLock {
+        runCatching {
+            saveAutoBackupConfigLocked(
+                useDownloadsMediaStore = true,
+                folderTreeUri = "",
+                folderDisplayName = "Downloads/MoneyManagerBackups",
+                backupPassword = backupPassword,
+                fileName = fileName
+            )
+        }
+    }
+
+    private suspend fun saveAutoBackupConfigLocked(
+        useDownloadsMediaStore: Boolean,
+        folderTreeUri: String,
+        folderDisplayName: String,
+        backupPassword: String,
+        fileName: String
+    ): AutoBackupConfig {
+        require(backupPassword.length >= 8) { "Backup password must be at least 8 characters." }
+        val current = storageRepository.getAutoBackupConfig()
+        val updated = current.copy(
+            enabled = true,
+            useDownloadsMediaStore = useDownloadsMediaStore,
+            folderTreeUri = folderTreeUri,
+            folderDisplayName = folderDisplayName,
+            fileName = fileName.ifBlank { "money_manager_auto_backup.mmbak" },
+            backupPassword = backupPassword,
+            lastBackupError = null,
+            dismissedRestorePrompt = true,
+            dismissedAutoBackupPrompt = true,
+            updatedAt = DateTimeUtils.nowUtcIso()
+        )
+        storageRepository.saveAutoBackupConfig(updated)
+        _autoBackupConfig.value = updated
+        return updated
+    }
+
+    suspend fun updateAutoBackupMediaStoreUri(uriString: String) = opMutex.withLock {
+        runCatching {
+            if (!storageRepository.isVaultAttached()) return@runCatching
+            val current = storageRepository.getAutoBackupConfig()
+            if (current.mediaStoreFileUri == uriString) return@runCatching
+            val updated = current.copy(
+                mediaStoreFileUri = uriString,
                 updatedAt = DateTimeUtils.nowUtcIso()
             )
             storageRepository.saveAutoBackupConfig(updated)
             _autoBackupConfig.value = updated
-            updated
+        }
+    }
+
+    suspend fun dismissAutoBackupSetupPrompt() = opMutex.withLock {
+        runCatching {
+            if (!storageRepository.isVaultAttached()) return@runCatching
+            val current = storageRepository.getAutoBackupConfig()
+            if (current.dismissedAutoBackupPrompt) return@runCatching
+            val updated = current.copy(
+                dismissedAutoBackupPrompt = true,
+                updatedAt = DateTimeUtils.nowUtcIso()
+            )
+            storageRepository.saveAutoBackupConfig(updated)
+            _autoBackupConfig.value = updated
         }
     }
 

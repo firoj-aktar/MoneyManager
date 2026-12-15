@@ -75,8 +75,10 @@ fun BackupScreen(
     onSetStatus: (String) -> Unit,
     onSetError: (String) -> Unit,
     onEnableAutoBackupFolder: (treeUri: Uri, password: String, confirm: String) -> Unit = { _, _, _ -> },
+    onEnableDownloadsAutoBackup: (password: String, confirm: String) -> Unit = { _, _ -> },
     onRunAutoBackupNow: () -> Unit = {},
     onDisableAutoBackup: () -> Unit = {},
+    onScanDownloadsForBackups: () -> Unit = {},
     onScanFolderForBackups: (treeUri: Uri) -> Unit = {},
     onReadScannedBackup: (SafBackupFileEntry, onLoaded: (String) -> Unit) -> Unit = { _, _ -> },
     onDismissScannedFiles: () -> Unit = {}
@@ -86,6 +88,7 @@ fun BackupScreen(
 
     var showExportDialog by remember { mutableStateOf(false) }
     var showDisableAutoConfirm by remember { mutableStateOf(false) }
+    var showDownloadsAutoBackupDialog by remember { mutableStateOf(false) }
     var pendingAutoFolderUri by remember { mutableStateOf<Uri?>(null) }
     var exportPayloadPending by remember { mutableStateOf<String?>(null) }
     var importEnvelopePending by remember { mutableStateOf<String?>(null) }
@@ -200,7 +203,7 @@ fun BackupScreen(
                             )
                         }
                         Text(
-                            "Automatically saves an encrypted .mmbak file to your chosen folder (e.g. Downloads/MoneyManagerBackups) after every change — survives uninstall & Clear Data! 100% offline; tip: sync that folder with Google Drive / FolderSync for a cloud copy.",
+                            "Automatically updates an encrypted .mmbak file after every action (accounts, transactions, budgets, loans, settings) — 100% offline. Use 'Auto-Backup to Downloads' with just a password, or choose a custom folder.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -211,7 +214,11 @@ fun BackupScreen(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text("Folder: ${cfg.folderDisplayName}", style = MaterialTheme.typography.labelLarge, color = AppColors.Income)
+                                    Text(
+                                        "Destination: ${cfg.folderDisplayName.ifBlank { "Downloads/MoneyManagerBackups" }}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = AppColors.Income
+                                    )
                                     Text("File: ${cfg.fileName}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     cfg.lastBackupAt?.let {
                                         Text(
@@ -228,16 +235,28 @@ fun BackupScreen(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
-                                onClick = {
-                                    autoFolderPickerLauncher.launch(SafBackupFolderHelper.buildInitialDownloadsHintUri())
-                                },
+                                onClick = { showDownloadsAutoBackupDialog = true },
                                 enabled = !state.isBusy,
                                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.Indigo),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text(if (cfg.enabled) "Change Folder" else "Choose Folder", maxLines = 1)
+                                Text(
+                                    if (cfg.enabled && cfg.useDownloadsMediaStore) "Update Downloads Pwd" else "Auto to Downloads",
+                                    maxLines = 1
+                                )
                             }
-                            if (cfg.enabled) {
+                            OutlinedButton(
+                                onClick = {
+                                    autoFolderPickerLauncher.launch(SafBackupFolderHelper.buildInitialDownloadsHintUri())
+                                },
+                                enabled = !state.isBusy,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(if (cfg.enabled && !cfg.useDownloadsMediaStore) "Change Folder" else "Choose Folder", maxLines = 1)
+                            }
+                        }
+                        if (cfg.enabled) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
                                     onClick = onRunAutoBackupNow,
                                     enabled = !state.isBusy,
@@ -245,9 +264,24 @@ fun BackupScreen(
                                 ) {
                                     Text("Backup Now", maxLines = 1)
                                 }
+                                TextButton(
+                                    onClick = { showDisableAutoConfirm = true },
+                                    modifier = Modifier.weight(0.7f)
+                                ) {
+                                    Text("Turn Off", color = AppColors.Expense)
+                                }
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = onScanDownloadsForBackups,
+                                enabled = !state.isBusy,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.Restore, contentDescription = null)
+                                Spacer(Modifier.width(4.dp))
+                                Text("Scan Downloads", maxLines = 1)
+                            }
                             OutlinedButton(
                                 onClick = {
                                     scanFolderPickerLauncher.launch(SafBackupFolderHelper.buildInitialDownloadsHintUri())
@@ -255,17 +289,9 @@ fun BackupScreen(
                                 enabled = !state.isBusy,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Icon(Icons.Rounded.Restore, contentDescription = null)
+                                Icon(Icons.Rounded.FolderOpen, contentDescription = null)
                                 Spacer(Modifier.width(4.dp))
-                                Text("Scan & Restore", maxLines = 1)
-                            }
-                            if (cfg.enabled) {
-                                TextButton(
-                                    onClick = { showDisableAutoConfirm = true },
-                                    modifier = Modifier.weight(0.7f)
-                                ) {
-                                    Text("Turn Off", color = AppColors.Expense)
-                                }
+                                Text("Scan Folder", maxLines = 1)
                             }
                         }
                     }
@@ -386,58 +412,29 @@ fun BackupScreen(
         }
     }
 
+    if (showDownloadsAutoBackupDialog) {
+        EnableAutoBackupPasswordDialog(
+            title = "Auto-Backup · Downloads",
+            description = "Set a password (min 8 chars) to automatically encrypt and update Downloads/MoneyManagerBackups/money_manager_auto_backup.mmbak after every action. Remember this password to restore after reinstalling.",
+            onDismiss = { showDownloadsAutoBackupDialog = false },
+            onConfirm = { pwd, confirm ->
+                showDownloadsAutoBackupDialog = false
+                onEnableDownloadsAutoBackup(pwd, confirm)
+            }
+        )
+    }
+
     pendingAutoFolderUri?.let { treeUri ->
-        var pwd by remember { mutableStateOf("") }
-        var confirm by remember { mutableStateOf("") }
         val folderName = remember(treeUri) { SafBackupFolderHelper.resolveFolderDisplayName(context, treeUri) }
-        CompactInteractiveDialog(
+        EnableAutoBackupPasswordDialog(
             title = "Enable Auto-Backup · $folderName",
+            description = "Set a password (min 8 chars) to encrypt automatic backups inside '$folderName'. Remember this password to restore on a fresh install or new phone.",
             onDismiss = { pendingAutoFolderUri = null },
-            headerGradientColors = listOf(AppColors.DeepNavy, AppColors.Indigo),
-            confirmButton = {
-                Button(
-                    onClick = {
-                        pendingAutoFolderUri = null
-                        onEnableAutoBackupFolder(treeUri, pwd, confirm)
-                    },
-                    enabled = pwd.length >= 8 && pwd == confirm,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                    modifier = Modifier.height(36.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.Indigo)
-                ) { Text("Save & Enable", style = MaterialTheme.typography.labelMedium) }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { pendingAutoFolderUri = null },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(36.dp)
-                ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
+            onConfirm = { pwd, confirm ->
+                pendingAutoFolderUri = null
+                onEnableAutoBackupFolder(treeUri, pwd, confirm)
             }
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "Set a password (min 8 chars) to encrypt automatic backups inside '$folderName'. Remember this password to restore on a fresh install or new phone.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                AppTextField(
-                    value = pwd,
-                    onValueChange = { pwd = it },
-                    label = { Text("Auto-Backup Password") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                PasswordStrengthHint(pwd)
-                AppTextField(
-                    value = confirm,
-                    onValueChange = { confirm = it },
-                    label = { Text("Confirm Password") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
+        )
     }
 
     if (state.scannedFiles.isNotEmpty()) {
@@ -628,6 +625,59 @@ fun BackupScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+    }
+}
+
+@Composable
+internal fun EnableAutoBackupPasswordDialog(
+    title: String,
+    description: String,
+    onDismiss: () -> Unit,
+    onConfirm: (password: String, confirm: String) -> Unit
+) {
+    var pwd by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    CompactInteractiveDialog(
+        title = title,
+        onDismiss = onDismiss,
+        headerGradientColors = listOf(AppColors.DeepNavy, AppColors.Indigo),
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(pwd, confirm) },
+                enabled = pwd.length >= 8 && pwd == confirm,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                modifier = Modifier.height(36.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = AppColors.Indigo)
+            ) { Text("Save & Enable", style = MaterialTheme.typography.labelMedium) }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.height(36.dp)
+            ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
+        }
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(description, style = MaterialTheme.typography.bodySmall)
+            AppTextField(
+                value = pwd,
+                onValueChange = { pwd = it },
+                label = { Text("Auto-Backup Password") },
+                visualTransformation = PasswordVisualTransformation(),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            PasswordStrengthHint(pwd)
+            AppTextField(
+                value = confirm,
+                onValueChange = { confirm = it },
+                label = { Text("Confirm Password") },
+                visualTransformation = PasswordVisualTransformation(),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

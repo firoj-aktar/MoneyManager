@@ -1,9 +1,14 @@
 package com.moneymanager.app.core.device
 
+import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.provider.DocumentsContract
+import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.nio.charset.StandardCharsets
@@ -146,8 +151,130 @@ object SafBackupFolderHelper {
     }
 
     /**
+     * Writes or updates an encrypted `.mmbak` file directly inside
+     * `Downloads/MoneyManagerBackups` via Android 10+ MediaStore.Downloads
+     * without requiring a folder-picker prompt or storage permission.
+     */
+    suspend fun writeDownloadsMediaStoreBackupFile(
+        context: Context,
+        existingUriString: String,
+        fileName: String,
+        contentJson: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                error("Automatic Downloads backup without folder selection requires Android 10+. Please use 'Choose Folder'.")
+            }
+            val resolver = context.contentResolver
+            val safeName = fileName.ifBlank { DEFAULT_AUTO_BACKUP_FILENAME }
+            val bytes = contentJson.toByteArray(StandardCharsets.UTF_8)
+
+            // 1. Try overwriting the previously created MediaStore item directly.
+            val candidateUri = existingUriString.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                ?: queryAppOwnedDownloadUri(context, safeName)
+
+            if (candidateUri != null) {
+                val overwrote = runCatching {
+                    resolver.openOutputStream(candidateUri, "wt")?.use { out ->
+                        out.write(bytes)
+                        out.flush()
+                    } ?: error("Null output stream")
+                }.isSuccess
+                if (overwrote) {
+                    return@runCatching candidateUri.toString()
+                }
+            }
+
+            // 2. Otherwise insert a fresh pending entry under Downloads/MoneyManagerBackups.
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
+                put(MediaStore.Downloads.RELATIVE_PATH, DOWNLOADS_RELATIVE_PATH)
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val createdUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: error("Could not create backup file in Downloads/$DEFAULT_AUTO_BACKUP_SUBDIR.")
+            try {
+                resolver.openOutputStream(createdUri, "w")?.use { out ->
+                    out.write(bytes)
+                    out.flush()
+                } ?: error("Could not open Downloads backup file for writing.")
+                val clearPending = ContentValues().apply {
+                    put(MediaStore.Downloads.IS_PENDING, 0)
+                }
+                resolver.update(createdUri, clearPending, null, null)
+            } catch (t: Throwable) {
+                runCatching { resolver.delete(createdUri, null, null) }
+                throw t
+            }
+            createdUri.toString()
+        }
+    }
+
+    suspend fun findDownloadsMediaStoreBackupFiles(context: Context): List<SafBackupFileEntry> = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@withContext emptyList()
+        val resolver = context.contentResolver
+        val projection = arrayOf(
+            MediaStore.Downloads._ID,
+            MediaStore.Downloads.DISPLAY_NAME,
+            MediaStore.Downloads.SIZE,
+            MediaStore.Downloads.DATE_MODIFIED
+        )
+        val selection = "${MediaStore.Downloads.RELATIVE_PATH} LIKE ?"
+        val args = arrayOf("%$DEFAULT_AUTO_BACKUP_SUBDIR%")
+        val results = mutableListOf<SafBackupFileEntry>()
+        runCatching {
+            resolver.query(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                projection,
+                selection,
+                args,
+                "${MediaStore.Downloads.DATE_MODIFIED} DESC"
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(0)
+                    val name = cursor.getString(1) ?: continue
+                    if (!name.lowercase().endsWith(".mmbak") && !name.lowercase().contains("money_manager_backup")) {
+                        continue
+                    }
+                    val size = if (cursor.isNull(2)) 0L else cursor.getLong(2)
+                    val modifiedSec = if (cursor.isNull(3)) 0L else cursor.getLong(3)
+                    val uri = ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id)
+                    results.add(SafBackupFileEntry(uri, name, size, modifiedSec * 1000L))
+                }
+            }
+        }
+        results
+    }
+
+    private fun queryAppOwnedDownloadUri(context: Context, fileName: String): Uri? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val projection = arrayOf(MediaStore.Downloads._ID)
+        val selection = "${MediaStore.Downloads.DISPLAY_NAME} = ? AND ${MediaStore.Downloads.RELATIVE_PATH} LIKE ?"
+        val args = arrayOf(fileName, "%$DEFAULT_AUTO_BACKUP_SUBDIR%")
+        return runCatching {
+            context.contentResolver.query(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                projection,
+                selection,
+                args,
+                "${MediaStore.Downloads.DATE_MODIFIED} DESC"
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cursor.getLong(0))
+                } else null
+            }
+        }.getOrNull()
+    }
+
+    /**
      * Suggests the Downloads directory as the starting hint in the system folder picker.
      */
     fun buildInitialDownloadsHintUri(): Uri =
         Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload")
+
+    const val DEFAULT_AUTO_BACKUP_SUBDIR = "MoneyManagerBackups"
+    const val DEFAULT_AUTO_BACKUP_FILENAME = "money_manager_auto_backup.mmbak"
+    val DOWNLOADS_RELATIVE_PATH: String
+        get() = "${Environment.DIRECTORY_DOWNLOADS}/$DEFAULT_AUTO_BACKUP_SUBDIR"
 }

@@ -483,6 +483,8 @@ data class BackupPayload(
 @Serializable
 data class AutoBackupConfig(
     val enabled: Boolean = false,
+    val useDownloadsMediaStore: Boolean = false,
+    val mediaStoreFileUri: String = "",
     val folderTreeUri: String = "",
     val folderDisplayName: String = "",
     val fileName: String = "money_manager_auto_backup.mmbak",
@@ -491,6 +493,7 @@ data class AutoBackupConfig(
     val lastBackupTxCount: Int = 0,
     val lastBackupError: String? = null,
     val dismissedRestorePrompt: Boolean = false,
+    val dismissedAutoBackupPrompt: Boolean = false,
     val updatedAt: String = ""
 )
 

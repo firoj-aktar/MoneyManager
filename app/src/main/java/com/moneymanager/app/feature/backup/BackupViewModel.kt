@@ -63,6 +63,33 @@ class BackupViewModel @Inject constructor(
         password: String,
         confirmPassword: String
     ) {
+        enableAutoBackupInternal(password, confirmPassword) {
+            SafBackupFolderHelper.takePersistableReadWrite(appContext, treeUri)
+            val displayName = SafBackupFolderHelper.resolveFolderDisplayName(appContext, treeUri)
+            displayName to financeRepository.enableAutoBackup(
+                folderTreeUri = treeUri.toString(),
+                folderDisplayName = displayName,
+                backupPassword = password
+            )
+        }
+    }
+
+    fun enableDownloadsAutoBackup(
+        password: String,
+        confirmPassword: String
+    ) {
+        enableAutoBackupInternal(password, confirmPassword) {
+            "Downloads/MoneyManagerBackups" to financeRepository.enableDownloadsAutoBackup(
+                backupPassword = password
+            )
+        }
+    }
+
+    private fun enableAutoBackupInternal(
+        password: String,
+        confirmPassword: String,
+        saveConfig: suspend () -> Pair<String, Result<AutoBackupConfig>>
+    ) {
         if (password.length < 8) {
             _uiState.value = _uiState.value.copy(errorMessage = "Backup password must be at least 8 characters.")
             return
@@ -73,29 +100,24 @@ class BackupViewModel @Inject constructor(
         }
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isBusy = true, errorMessage = null, statusMessage = null)
-            SafBackupFolderHelper.takePersistableReadWrite(appContext, treeUri)
-            val displayName = SafBackupFolderHelper.resolveFolderDisplayName(appContext, treeUri)
-            financeRepository.enableAutoBackup(
-                folderTreeUri = treeUri.toString(),
-                folderDisplayName = displayName,
-                backupPassword = password
-            ).onSuccess {
+            val (displayName, saveRes) = saveConfig()
+            saveRes.onSuccess {
                 val backupRes = autoBackupCoordinator.runNow()
                 backupRes.onSuccess { txCount ->
                     _uiState.value = _uiState.value.copy(
                         isBusy = false,
-                        statusMessage = "Auto-backup enabled for '$displayName' & saved ($txCount transactions). Future changes update it automatically!"
+                        statusMessage = "Auto-backup enabled for '$displayName' & saved ($txCount transactions). Every change updates it automatically!"
                     )
                 }.onFailure { err ->
                     _uiState.value = _uiState.value.copy(
                         isBusy = false,
-                        errorMessage = "Folder saved, but initial backup failed: ${err.message}"
+                        errorMessage = "Settings saved, but initial backup failed: ${err.message}"
                     )
                 }
             }.onFailure { err ->
                 _uiState.value = _uiState.value.copy(
                     isBusy = false,
-                    errorMessage = err.message ?: "Could not enable auto-backup folder."
+                    errorMessage = err.message ?: "Could not enable auto-backup."
                 )
             }
         }
@@ -131,6 +153,28 @@ class BackupViewModel @Inject constructor(
                 .onFailure { err ->
                     _uiState.value = _uiState.value.copy(errorMessage = err.message ?: "Failed to disable auto-backup.")
                 }
+        }
+    }
+
+    fun scanDownloadsForBackups() {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isBusy = true, errorMessage = null, statusMessage = null)
+            val files = SafBackupFolderHelper.findDownloadsMediaStoreBackupFiles(appContext)
+            if (files.isEmpty()) {
+                _uiState.value = _uiState.value.copy(
+                    isBusy = false,
+                    scannedFiles = emptyList(),
+                    scannedFolderName = "Downloads/MoneyManagerBackups",
+                    errorMessage = "No app-created .mmbak files found via MediaStore in Downloads/MoneyManagerBackups. Use 'Restore from Encrypted Backup' or 'Scan Folder' to pick files from a previous install."
+                )
+            } else {
+                _uiState.value = _uiState.value.copy(
+                    isBusy = false,
+                    scannedFiles = files,
+                    scannedFolderName = "Downloads/MoneyManagerBackups",
+                    statusMessage = "Found ${files.size} backup file(s) in Downloads/MoneyManagerBackups. Select one to restore."
+                )
+            }
         }
     }
 

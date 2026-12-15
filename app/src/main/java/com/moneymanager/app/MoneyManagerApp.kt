@@ -35,6 +35,7 @@ class MoneyManagerApp : Application(), Configuration.Provider {
 
     private val processLifecycleObserver = object : DefaultLifecycleObserver {
         override fun onStop(owner: LifecycleOwner) {
+            autoBackupCoordinator.flushIfPending()
             financeRepository.markAppBackgrounded()
         }
 

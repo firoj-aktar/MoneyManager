@@ -6,9 +6,8 @@ import com.moneymanager.app.core.device.SafBackupFolderHelper
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -17,9 +16,11 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Watches committed data changes in [FinanceRepository] and automatically writes an
- * updated AES-256-GCM encrypted `.mmbak` file to the user's chosen SAF folder
- * (e.g., `Downloads/MoneyManagerBackups`), debounced by 3 seconds on Dispatchers.IO.
+ * Watches committed data changes in [FinanceRepository] and immediately writes an
+ * updated AES-256-GCM encrypted `.mmbak` file either to `Downloads/MoneyManagerBackups`
+ * (via MediaStore on Android 10+) or to the user's chosen SAF folder.
+ * Uses `conflate()` + [Mutex] so every action triggers backup immediately while
+ * coalescing rapid back-to-back edits into the latest state.
  * 100% offline — zero INTERNET permission, zero cloud uploads.
  */
 @Singleton
@@ -29,62 +30,93 @@ class AutoBackupCoordinator @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val backupMutex = Mutex()
+
     @Volatile
     private var started = false
 
-    @OptIn(FlowPreview::class)
+    @Volatile
+    private var lastAttemptedVersion = 0L
+
     fun start() {
         if (started) return
         started = true
         scope.launch {
             financeRepository.autoBackupVersion
                 .drop(1)
-                .debounce(DEBOUNCE_MS)
-                .collect {
-                    runAutoBackupInternal()
+                .conflate()
+                .collect { version ->
+                    runAutoBackupInternal(version)
                 }
         }
     }
 
-    suspend fun runNow(): Result<Int> = backupMutex.withLock {
-        executeBackupWrite()
+    fun flushIfPending() {
+        val currentVersion = financeRepository.autoBackupVersion.value
+        if (currentVersion > lastAttemptedVersion) {
+            scope.launch {
+                runAutoBackupInternal(currentVersion)
+            }
+        }
     }
 
-    private suspend fun runAutoBackupInternal() {
+    suspend fun runNow(): Result<Int> = backupMutex.withLock {
+        val targetVersion = financeRepository.autoBackupVersion.value
+        executeBackupWrite().also {
+            lastAttemptedVersion = maxOf(lastAttemptedVersion, targetVersion)
+        }
+    }
+
+    private suspend fun runAutoBackupInternal(targetVersion: Long) {
         backupMutex.withLock {
             val cfg = financeRepository.autoBackupConfig.value
-            if (!cfg.enabled || cfg.folderTreeUri.isBlank() || cfg.backupPassword.length < 8) {
+            val hasDestination = cfg.useDownloadsMediaStore || cfg.folderTreeUri.isNotBlank()
+            if (!cfg.enabled || !hasDestination || cfg.backupPassword.length < 8) {
                 return
             }
             if (!financeRepository.isAuthenticated.value || financeRepository.isLocked.value) {
                 return
             }
             executeBackupWrite()
+            lastAttemptedVersion = maxOf(lastAttemptedVersion, targetVersion)
         }
     }
 
     private suspend fun executeBackupWrite(): Result<Int> {
         val cfg = financeRepository.autoBackupConfig.value
-        if (!cfg.enabled || cfg.folderTreeUri.isBlank()) {
-            return Result.failure(IllegalStateException("Auto-backup folder is not enabled."))
+        if (!cfg.enabled || (!cfg.useDownloadsMediaStore && cfg.folderTreeUri.isBlank())) {
+            return Result.failure(IllegalStateException("Auto-backup is not enabled."))
         }
         if (cfg.backupPassword.length < 8) {
             return Result.failure(IllegalStateException("Backup password is missing or too short."))
         }
-        if (!SafBackupFolderHelper.hasPersistedPermission(appContext, cfg.folderTreeUri)) {
+        if (!cfg.useDownloadsMediaStore && !SafBackupFolderHelper.hasPersistedPermission(appContext, cfg.folderTreeUri)) {
             val msg = "Folder access permission lost. Please re-select your backup folder."
             financeRepository.markAutoBackupResult(0, msg)
             return Result.failure(IllegalStateException(msg))
         }
         val pwdChars = cfg.backupPassword.toCharArray()
+        val targetFileName = cfg.fileName.ifBlank { SafBackupFolderHelper.DEFAULT_AUTO_BACKUP_FILENAME }
         return try {
             val (json, meta) = financeRepository.exportEncryptedBackup(pwdChars, BuildConfig.VERSION_NAME)
-            val writeRes = SafBackupFolderHelper.writeBackupFile(
-                context = appContext,
-                treeUriString = cfg.folderTreeUri,
-                fileName = cfg.fileName.ifBlank { "money_manager_auto_backup.mmbak" },
-                contentJson = json
-            )
+            val writeRes: Result<Unit> = if (cfg.useDownloadsMediaStore) {
+                SafBackupFolderHelper.writeDownloadsMediaStoreBackupFile(
+                    context = appContext,
+                    existingUriString = cfg.mediaStoreFileUri,
+                    fileName = targetFileName,
+                    contentJson = json
+                ).onSuccess { uriStr ->
+                    if (uriStr != cfg.mediaStoreFileUri) {
+                        financeRepository.updateAutoBackupMediaStoreUri(uriStr)
+                    }
+                }.map { Unit }
+            } else {
+                SafBackupFolderHelper.writeBackupFile(
+                    context = appContext,
+                    treeUriString = cfg.folderTreeUri,
+                    fileName = targetFileName,
+                    contentJson = json
+                )
+            }
             writeRes.onSuccess {
                 financeRepository.markAutoBackupResult(meta.transactionCount, null)
             }.onFailure { err ->
@@ -97,9 +129,5 @@ class AutoBackupCoordinator @Inject constructor(
         } finally {
             pwdChars.fill('\u0000')
         }
-    }
-
-    companion object {
-        private const val DEBOUNCE_MS = 3_000L
     }
 }

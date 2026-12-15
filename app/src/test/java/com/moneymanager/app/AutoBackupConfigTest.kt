@@ -95,6 +95,19 @@ class AutoBackupConfigTest {
         repo.disableAutoBackup().getOrThrow()
         assertFalse(repo.autoBackupConfig.value.enabled)
         assertEquals("", repo.autoBackupConfig.value.backupPassword)
+
+        // Enable zero-picker MediaStore Downloads auto-backup and verify settings edits bump autoBackupVersion
+        val dlCfg = repo.enableDownloadsAutoBackup("BackupPassword123").getOrThrow()
+        assertTrue(dlCfg.enabled)
+        assertTrue(dlCfg.useDownloadsMediaStore)
+        assertTrue(dlCfg.dismissedAutoBackupPrompt)
+        repo.updateAutoBackupMediaStoreUri("content://media/external/downloads/42").getOrThrow()
+        assertEquals("content://media/external/downloads/42", repo.autoBackupConfig.value.mediaStoreFileUri)
+
+        val beforeSettingsVer = repo.autoBackupVersion.value
+        repo.updateSettings { it.copy(hideBalanceOnLaunch = true) }.getOrThrow()
+        assertTrue(repo.autoBackupVersion.value > beforeSettingsVer)
+
         repo.logout()
         assertEquals("", repo.autoBackupConfig.value.folderTreeUri)
     }
