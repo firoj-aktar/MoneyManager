@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -113,7 +116,12 @@ fun AppLockScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(AppColors.DeepNavy)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF081A33), AppColors.DeepNavy, Color(0xFF0D4E5E))
+                )
+            )
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 28.dp, vertical = 40.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
@@ -166,7 +174,7 @@ fun AppLockScreen(
 
             Spacer(Modifier.height(18.dp))
             Text(
-                text = state.errorMessage ?: "Session active · Encrypted offline vault",
+                text = state.errorMessage ?: "Session active Â· Encrypted offline vault",
                 style = MaterialTheme.typography.bodySmall,
                 color = if (state.errorMessage != null) Color(0xFFFF8A8A) else Color(0xFF9FB2CC),
                 textAlign = TextAlign.Center
@@ -194,38 +202,51 @@ fun AppLockScreen(
                             if (key.isEmpty()) {
                                 Spacer(Modifier.size(72.dp))
                             } else {
-                                Box(
-                                    modifier = Modifier
-                                        .size(72.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = if (key == "BIO" || key == "DEL") 0.08f else 0.14f))
-                                        .clickable(enabled = state.lockoutRemainingSeconds == 0L || key == "BIO") {
-                                            when (key) {
-                                                "DEL" -> onBackspace()
-                                                "BIO" -> showBiometricPrompt()
-                                                else -> onDigit(key)
-                                            }
-                                        },
-                                    contentAlignment = Alignment.Center
+                                Surface(
+                                    onClick = {
+                                        when (key) {
+                                            "DEL" -> onBackspace()
+                                            "BIO" -> showBiometricPrompt()
+                                            else -> onDigit(key)
+                                        }
+                                    },
+                                    enabled = state.lockoutRemainingSeconds == 0L || key == "BIO",
+                                    shape = CircleShape,
+                                    color = when (key) {
+                                        "BIO" -> AppColors.Teal.copy(alpha = 0.22f)
+                                        "DEL" -> AppColors.Warning.copy(alpha = 0.16f)
+                                        else -> Color.White.copy(alpha = 0.13f)
+                                    },
+                                    border = BorderStroke(
+                                        1.1.dp,
+                                        when (key) {
+                                            "BIO" -> AppColors.TealLight.copy(alpha = 0.65f)
+                                            "DEL" -> AppColors.Warning.copy(alpha = 0.55f)
+                                            else -> Color.White.copy(alpha = 0.22f)
+                                        }
+                                    ),
+                                    modifier = Modifier.size(72.dp)
                                 ) {
-                                    when (key) {
-                                        "DEL" -> Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.Backspace,
-                                            contentDescription = "Backspace",
-                                            tint = Color.White
-                                        )
-                                        "BIO" -> Icon(
-                                            imageVector = Icons.Rounded.Fingerprint,
-                                            contentDescription = "Unlock with biometrics",
-                                            tint = AppColors.TealLight,
-                                            modifier = Modifier.size(32.dp)
-                                        )
-                                        else -> Text(
-                                            text = key,
-                                            color = Color.White,
-                                            fontSize = 24.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
+                                    Box(contentAlignment = Alignment.Center) {
+                                        when (key) {
+                                            "DEL" -> Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.Backspace,
+                                                contentDescription = "Backspace",
+                                                tint = Color(0xFFFCD34D)
+                                            )
+                                            "BIO" -> Icon(
+                                                imageVector = Icons.Rounded.Fingerprint,
+                                                contentDescription = "Unlock with biometrics",
+                                                tint = AppColors.TealLight,
+                                                modifier = Modifier.size(32.dp)
+                                            )
+                                            else -> Text(
+                                                text = key,
+                                                color = Color.White,
+                                                fontSize = 24.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -398,7 +419,7 @@ fun StorageRecoveryScreen(
                         onRestoreBackup(jsonData, pwd)
                     },
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                    modifier = Modifier.height(36.dp),
+                    modifier = Modifier.heightIn(min = 36.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
                 ) {
                     Text("Decrypt & Restore", style = MaterialTheme.typography.labelMedium)
@@ -408,7 +429,7 @@ fun StorageRecoveryScreen(
                 TextButton(
                     onClick = { pendingJson = null; backupPassword = "" },
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(36.dp)
+                    modifier = Modifier.heightIn(min = 36.dp)
                 ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
             }
         ) {

@@ -2,6 +2,7 @@ package com.moneymanager.app.feature.reports
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,8 +25,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +51,7 @@ import com.moneymanager.app.core.common.MoneyFormatter
 import com.moneymanager.app.core.designsystem.AppColors
 import com.moneymanager.app.core.designsystem.AppIcons
 import com.moneymanager.app.core.designsystem.BankLogoBadge
+import com.moneymanager.app.core.designsystem.ColorfulBorderOptionChip
 import com.moneymanager.app.core.designsystem.ColorfulDateRangePickerDialog
 import com.moneymanager.app.core.designsystem.DonutChart
 import com.moneymanager.app.core.designsystem.DonutSlice
@@ -58,7 +59,9 @@ import com.moneymanager.app.core.designsystem.EmptyStateView
 import com.moneymanager.app.core.designsystem.IconBadge
 import com.moneymanager.app.core.designsystem.IncomeExpenseVicoChart
 import com.moneymanager.app.core.designsystem.PremiumCard
+import com.moneymanager.app.core.designsystem.StatMetricTile
 import com.moneymanager.app.core.designsystem.tabular
+import com.moneymanager.app.core.designsystem.transactionTypeColor
 import com.moneymanager.app.core.domain.FinancialCalculator
 import com.moneymanager.app.core.model.TransactionType
 import kotlinx.coroutines.Dispatchers
@@ -177,6 +180,11 @@ fun ReportsScreen(
                 ) {
                     OutlinedButton(
                         onClick = { csvLauncher.launch("money_manager_report_${DateTimeUtils.todayIso()}.csv") },
+                        border = BorderStroke(1.2.dp, AppColors.Income.copy(alpha = 0.6f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = AppColors.Income.copy(alpha = 0.08f),
+                            contentColor = AppColors.Income
+                        ),
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Rounded.Description, contentDescription = null)
@@ -185,6 +193,11 @@ fun ReportsScreen(
                     }
                     OutlinedButton(
                         onClick = { pdfLauncher.launch("money_manager_report_${DateTimeUtils.todayIso()}.pdf") },
+                        border = BorderStroke(1.2.dp, AppColors.Expense.copy(alpha = 0.6f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = AppColors.Expense.copy(alpha = 0.08f),
+                            contentColor = AppColors.Expense
+                        ),
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Rounded.PictureAsPdf, contentDescription = null)
@@ -210,14 +223,19 @@ fun ReportsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     ReportTab.entries.forEach { tab ->
-                        FilterChip(
+                        val tabAccent = when (tab) {
+                            ReportTab.MONTHLY -> AppColors.Teal
+                            ReportTab.YEARLY -> Color(0xFF2563EB)
+                            ReportTab.CATEGORY -> Color(0xFF7C3AED)
+                            ReportTab.ACCOUNT -> AppColors.Income
+                            ReportTab.PAYMENT -> Color(0xFFD97706)
+                            ReportTab.CUSTOM -> AppColors.Rose
+                        }
+                        ColorfulBorderOptionChip(
+                            label = tab.label,
                             selected = state.activeTab == tab,
-                            onClick = { onSelectTab(tab) },
-                            label = { Text(tab.label) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                            )
+                            accent = tabAccent,
+                            onClick = { onSelectTab(tab) }
                         )
                     }
                 }
@@ -331,10 +349,11 @@ fun ReportsScreen(
                     item {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(TransactionType.EXPENSE, TransactionType.INCOME).forEach { t ->
-                                FilterChip(
+                                ColorfulBorderOptionChip(
+                                    label = t.label,
                                     selected = state.categoryTypeToggle == t,
-                                    onClick = { onCategoryTypeToggle(t) },
-                                    label = { Text(t.label) }
+                                    accent = transactionTypeColor(t),
+                                    onClick = { onCategoryTypeToggle(t) }
                                 )
                             }
                         }
@@ -444,35 +463,40 @@ fun ReportsScreen(
                                 }
                                 Row(
                                     modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                                 ) {
-                                    FilterChip(
+                                    ColorfulBorderOptionChip(
+                                        label = "All Types",
                                         selected = state.customFilter.type == null,
-                                        onClick = { onUpdateCustomFilter { it.copy(type = null) } },
-                                        label = { Text("All Types") }
+                                        accent = AppColors.Indigo,
+                                        onClick = { onUpdateCustomFilter { it.copy(type = null) } }
                                     )
                                     TransactionType.entries.forEach { t ->
-                                        FilterChip(
+                                        ColorfulBorderOptionChip(
+                                            label = t.label,
                                             selected = state.customFilter.type == t,
-                                            onClick = { onUpdateCustomFilter { it.copy(type = t) } },
-                                            label = { Text(t.label) }
+                                            accent = transactionTypeColor(t),
+                                            onClick = { onUpdateCustomFilter { it.copy(type = t) } }
                                         )
                                     }
                                 }
                                 Row(
                                     modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                                 ) {
-                                    FilterChip(
+                                    ColorfulBorderOptionChip(
+                                        label = "All Accounts",
                                         selected = state.customFilter.accountId == null,
-                                        onClick = { onUpdateCustomFilter { it.copy(accountId = null) } },
-                                        label = { Text("All Accounts") }
+                                        accent = AppColors.Teal,
+                                        onClick = { onUpdateCustomFilter { it.copy(accountId = null) } }
                                     )
                                     state.accounts.forEach { a ->
-                                        FilterChip(
+                                        ColorfulBorderOptionChip(
+                                            label = a.accountName,
                                             selected = state.customFilter.accountId == a.accountId,
+                                            accent = Color(a.accountColor),
                                             onClick = { onUpdateCustomFilter { it.copy(accountId = a.accountId) } },
-                                            leadingIcon = {
+                                            leadingContent = {
                                                 BankLogoBadge(
                                                     bankCode = a.bankCode,
                                                     accountName = a.accountName,
@@ -481,25 +505,26 @@ fun ReportsScreen(
                                                     cashIconKey = a.accountIcon,
                                                     size = 18.dp
                                                 )
-                                            },
-                                            label = { Text(a.accountName) }
+                                            }
                                         )
                                     }
                                 }
                                 Row(
                                     modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                                 ) {
-                                    FilterChip(
+                                    ColorfulBorderOptionChip(
+                                        label = "All Categories",
                                         selected = state.customFilter.categoryId == null,
-                                        onClick = { onUpdateCustomFilter { it.copy(categoryId = null) } },
-                                        label = { Text("All Categories") }
+                                        accent = Color(0xFF7C3AED),
+                                        onClick = { onUpdateCustomFilter { it.copy(categoryId = null) } }
                                     )
                                     state.categories.forEach { cat ->
-                                        FilterChip(
+                                        ColorfulBorderOptionChip(
+                                            label = cat.name,
                                             selected = state.customFilter.categoryId == cat.categoryId,
-                                            onClick = { onUpdateCustomFilter { it.copy(categoryId = cat.categoryId) } },
-                                            label = { Text(cat.name) }
+                                            accent = Color(cat.color),
+                                            onClick = { onUpdateCustomFilter { it.copy(categoryId = cat.categoryId) } }
                                         )
                                     }
                                 }
@@ -555,15 +580,35 @@ private fun SummaryGridCard(
     currency: com.moneymanager.app.core.model.CurrencyCode,
     isHidden: Boolean = false
 ) {
-    PremiumCard {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                LabeledMetric("Total Income", MoneyFormatter.format(summary.incomeMinorUnits, currency, maskBalance = isHidden), AppColors.Income)
-                LabeledMetric("Total Expense", MoneyFormatter.format(summary.expenseMinorUnits, currency, maskBalance = isHidden), AppColors.Expense)
+    PremiumCard(contentPadding = PaddingValues(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatMetricTile(
+                    label = "Total Income",
+                    value = MoneyFormatter.format(summary.incomeMinorUnits, currency, maskBalance = isHidden),
+                    accent = AppColors.Income,
+                    modifier = Modifier.weight(1f)
+                )
+                StatMetricTile(
+                    label = "Total Expense",
+                    value = MoneyFormatter.format(summary.expenseMinorUnits, currency, maskBalance = isHidden),
+                    accent = AppColors.Expense,
+                    modifier = Modifier.weight(1f)
+                )
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                LabeledMetric("Net Cash Flow", MoneyFormatter.format(summary.savingsMinorUnits, currency, showSign = true, maskBalance = isHidden), AppColors.Savings)
-                LabeledMetric("Savings Rate", if (isHidden) "••%" else "${summary.savingsRatePercent.toPlainString()}%", AppColors.Teal)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatMetricTile(
+                    label = "Net Cash Flow",
+                    value = MoneyFormatter.format(summary.savingsMinorUnits, currency, showSign = true, maskBalance = isHidden),
+                    accent = AppColors.Savings,
+                    modifier = Modifier.weight(1f)
+                )
+                StatMetricTile(
+                    label = "Savings Rate",
+                    value = if (isHidden) "••%" else "${summary.savingsRatePercent.toPlainString()}%",
+                    accent = AppColors.Teal,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }

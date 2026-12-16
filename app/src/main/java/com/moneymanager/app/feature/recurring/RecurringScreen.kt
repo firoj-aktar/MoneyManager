@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -53,10 +54,12 @@ import com.moneymanager.app.core.common.MoneyFormatter
 import com.moneymanager.app.core.designsystem.AppColors
 import com.moneymanager.app.core.designsystem.AppTextField
 import com.moneymanager.app.core.designsystem.BankLogoBadge
+import com.moneymanager.app.core.designsystem.ColorfulBorderOptionChip
 import com.moneymanager.app.core.designsystem.ColorfulDateFieldCard
 import com.moneymanager.app.core.designsystem.ColorfulDatePickerDialog
 import com.moneymanager.app.core.designsystem.CompactInteractiveDialog
 import com.moneymanager.app.core.designsystem.ConfirmDialog
+import com.moneymanager.app.core.designsystem.DynamicWrapExpandableChips
 import com.moneymanager.app.core.designsystem.EmptyStateView
 import com.moneymanager.app.core.designsystem.PremiumCard
 import com.moneymanager.app.core.designsystem.StatusPill
@@ -128,7 +131,7 @@ fun RecurringScreen(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .padding(padding),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
@@ -139,7 +142,7 @@ fun RecurringScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            "Due recurring items are queued for review — never silently duplicated.",
+                            "Due recurring items are queued for review â€” never silently duplicated.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.weight(1f)
@@ -179,7 +182,7 @@ fun RecurringScreen(
                             val pAcc = accMap[p.accountId]
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    "Due ${DateTimeUtils.formatDate(p.dueDate, dateFormat)} · ",
+                                    "Due ${DateTimeUtils.formatDate(p.dueDate, dateFormat)} Â· ",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -245,7 +248,7 @@ fun RecurringScreen(
                                     val rAcc = accMap[rule.accountId]
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            "${catMap[rule.categoryId]?.name ?: rule.transactionType.label} · ",
+                                            "${catMap[rule.categoryId]?.name ?: rule.transactionType.label} Â· ",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -337,7 +340,7 @@ fun RecurringScreen(
                     },
                     enabled = title.isNotBlank() && amount.isNotBlank() && accountId.isNotBlank(),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                    modifier = Modifier.height(36.dp),
+                    modifier = Modifier.heightIn(min = 36.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
                 ) { Text("Save", style = MaterialTheme.typography.labelMedium) }
             },
@@ -345,13 +348,13 @@ fun RecurringScreen(
                 TextButton(
                     onClick = { showEditor = false },
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(36.dp)
+                    modifier = Modifier.heightIn(min = 36.dp)
                 ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
             }
         ) {
             Column(
                 modifier = Modifier
-                    .height(360.dp)
+                    .heightIn(max = 440.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -364,25 +367,61 @@ fun RecurringScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TransactionType.entries.forEach { t ->
-                        FilterChip(
-                            selected = type == t,
-                            onClick = {
-                                type = t
-                                categoryId = state.categories.firstOrNull { it.type == t }?.categoryId
-                            },
-                            label = { Text(t.label) }
-                        )
-                    }
+                DynamicWrapExpandableChips(
+                    items = TransactionType.entries.toList(),
+                    initialVisibleCount = TransactionType.entries.size,
+                    horizontalSpacing = 7.dp,
+                    verticalSpacing = 7.dp
+                ) { t ->
+                    ColorfulBorderOptionChip(
+                        label = t.label,
+                        selected = type == t,
+                        accent = transactionTypeColor(t),
+                        onClick = {
+                            type = t
+                            categoryId = state.categories.firstOrNull { it.type == t }?.categoryId
+                        }
+                    )
                 }
                 Text("Account", style = MaterialTheme.typography.labelMedium)
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    activeAccounts.forEach { acc ->
-                        FilterChip(
-                            selected = accountId == acc.accountId,
-                            onClick = { accountId = acc.accountId },
-                            leadingIcon = {
+                DynamicWrapExpandableChips(
+                    items = activeAccounts,
+                    initialVisibleCount = activeAccounts.size,
+                    horizontalSpacing = 7.dp,
+                    verticalSpacing = 7.dp
+                ) { acc ->
+                    ColorfulBorderOptionChip(
+                        label = acc.accountName,
+                        selected = accountId == acc.accountId,
+                        accent = Color(acc.accountColor),
+                        onClick = { accountId = acc.accountId },
+                        leadingContent = {
+                            BankLogoBadge(
+                                bankCode = acc.bankCode,
+                                accountName = acc.accountName,
+                                accountType = acc.accountType,
+                                fallbackColor = acc.accountColor,
+                                cashIconKey = acc.accountIcon,
+                                size = 18.dp
+                            )
+                        }
+                    )
+                }
+                if (type == TransactionType.TRANSFER) {
+                    Text("Destination Account", style = MaterialTheme.typography.labelMedium)
+                    val destAccs = activeAccounts.filter { it.accountId != accountId }
+                    DynamicWrapExpandableChips(
+                        items = destAccs,
+                        initialVisibleCount = destAccs.size,
+                        horizontalSpacing = 7.dp,
+                        verticalSpacing = 7.dp
+                    ) { acc ->
+                        ColorfulBorderOptionChip(
+                            label = acc.accountName,
+                            selected = destAccountId == acc.accountId,
+                            accent = Color(acc.accountColor),
+                            onClick = { destAccountId = acc.accountId },
+                            leadingContent = {
                                 BankLogoBadge(
                                     bankCode = acc.bankCode,
                                     accountName = acc.accountName,
@@ -391,53 +430,48 @@ fun RecurringScreen(
                                     cashIconKey = acc.accountIcon,
                                     size = 18.dp
                                 )
-                            },
-                            label = { Text(acc.accountName) }
+                            }
                         )
-                    }
-                }
-                if (type == TransactionType.TRANSFER) {
-                    Text("Destination Account", style = MaterialTheme.typography.labelMedium)
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        activeAccounts.filter { it.accountId != accountId }.forEach { acc ->
-                            FilterChip(
-                                selected = destAccountId == acc.accountId,
-                                onClick = { destAccountId = acc.accountId },
-                                leadingIcon = {
-                                    BankLogoBadge(
-                                        bankCode = acc.bankCode,
-                                        accountName = acc.accountName,
-                                        accountType = acc.accountType,
-                                        fallbackColor = acc.accountColor,
-                                        cashIconKey = acc.accountIcon,
-                                        size = 18.dp
-                                    )
-                                },
-                                label = { Text(acc.accountName) }
-                            )
-                        }
                     }
                 } else {
                     Text("Category", style = MaterialTheme.typography.labelMedium)
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        state.categories.filter { it.type == type }.forEach { cat ->
-                            FilterChip(
-                                selected = categoryId == cat.categoryId,
-                                onClick = { categoryId = cat.categoryId },
-                                label = { Text(cat.name) }
-                            )
-                        }
+                    val typeCats = state.categories.filter { it.type == type }
+                    DynamicWrapExpandableChips(
+                        items = typeCats,
+                        initialVisibleCount = 8,
+                        horizontalSpacing = 7.dp,
+                        verticalSpacing = 7.dp,
+                        accentColor = transactionTypeColor(type)
+                    ) { cat ->
+                        ColorfulBorderOptionChip(
+                            label = cat.name,
+                            selected = categoryId == cat.categoryId,
+                            accent = Color(cat.color),
+                            onClick = { categoryId = cat.categoryId }
+                        )
                     }
                 }
                 Text("Frequency", style = MaterialTheme.typography.labelMedium)
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    RecurrenceType.entries.forEach { r ->
-                        FilterChip(
-                            selected = recurrence == r,
-                            onClick = { recurrence = r },
-                            label = { Text(r.label) }
-                        )
+                DynamicWrapExpandableChips(
+                    items = RecurrenceType.entries.toList(),
+                    initialVisibleCount = RecurrenceType.entries.size,
+                    horizontalSpacing = 7.dp,
+                    verticalSpacing = 7.dp,
+                    accentColor = AppColors.Indigo
+                ) { r ->
+                    val rAccent = when (r) {
+                        RecurrenceType.DAILY -> AppColors.Rose
+                        RecurrenceType.WEEKLY -> Color(0xFFD97706)
+                        RecurrenceType.MONTHLY -> AppColors.Teal
+                        RecurrenceType.YEARLY -> Color(0xFF2563EB)
+                        RecurrenceType.CUSTOM_DAYS -> Color(0xFF7C3AED)
                     }
+                    ColorfulBorderOptionChip(
+                        label = r.label,
+                        selected = recurrence == r,
+                        accent = rAccent,
+                        onClick = { recurrence = r }
+                    )
                 }
                 if (recurrence == RecurrenceType.CUSTOM_DAYS) {
                     AppTextField(

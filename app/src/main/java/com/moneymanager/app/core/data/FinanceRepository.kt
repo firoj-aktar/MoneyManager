@@ -35,6 +35,7 @@ import com.moneymanager.app.core.model.PaymentMethod
 import com.moneymanager.app.core.model.PaymentReminder
 import com.moneymanager.app.core.model.PendingRecurringOccurrence
 import com.moneymanager.app.core.model.PersistedSessionRecord
+import com.moneymanager.app.core.model.PortableAccountProfile
 import com.moneymanager.app.core.model.PrivacyVisibilityState
 import com.moneymanager.app.core.model.RecurrenceType
 import com.moneymanager.app.core.model.RecurringTransaction
@@ -282,6 +283,10 @@ class FinanceRepository @Inject constructor(
                     _hasLegacyData.value = false
                 }
 
+                // Immediately auto-create & enable per-user encrypted backup in Downloads/MoneyManagerBackups
+                // (or the remembered SAF folder) right when the user creates their account.
+                autoEnableBackupOnAuthLocked(record.userId, password)
+
                 loadSnapshotLocked().getOrThrow()
                 _activeUser.value ?: error("Session initialization failed.")
             } finally {
@@ -306,6 +311,7 @@ class FinanceRepository @Inject constructor(
                     try {
                         storageRepository.saveUserRegistry(result.updatedRegistry)
                         attachAuthenticatedSessionLocked(result.record, result.dekBytes)
+                        autoEnableBackupOnAuthLocked(result.record.userId, password)
                         loadSnapshotLocked().getOrThrow()
                         _activeUser.value ?: error("Session initialization failed.")
                     } finally {
@@ -432,6 +438,7 @@ class FinanceRepository @Inject constructor(
             if (_snapshot.value.isLoaded) {
                 _snapshot.value = _snapshot.value.copy(settings = updatedSettings)
             }
+            _autoBackupVersion.value = _autoBackupVersion.value + 1L
         }
     }
 
@@ -693,7 +700,8 @@ class FinanceRepository @Inject constructor(
             val accounts = FinancialCalculator.recomputeAccountBalances(
                 autoAppliedAccounts ?: rawAccounts,
                 transactions,
-                friendLoans
+                friendLoans,
+                messData.payments
             )
             val budgets = storageRepository.getBudgets()
             val goals = storageRepository.getSavingsGoals()
@@ -884,6 +892,7 @@ class FinanceRepository @Inject constructor(
             if (_snapshot.value.isLoaded) {
                 _snapshot.value = _snapshot.value.copy(settings = updated)
             }
+            _autoBackupVersion.value = _autoBackupVersion.value + 1L
         }
     }
 
@@ -937,6 +946,7 @@ class FinanceRepository @Inject constructor(
             if (_snapshot.value.isLoaded) {
                 _snapshot.value = _snapshot.value.copy(settings = updated)
             }
+            _autoBackupVersion.value = _autoBackupVersion.value + 1L
         }
     }
 
@@ -964,6 +974,7 @@ class FinanceRepository @Inject constructor(
             _pinEnabled.value = true
             _isQuickLocked.value = false
             _isLocked.value = false
+            _autoBackupVersion.value = _autoBackupVersion.value + 1L
         }
     }
 
@@ -1015,6 +1026,7 @@ class FinanceRepository @Inject constructor(
             _pinEnabled.value = false
             _isQuickLocked.value = false
             _isLocked.value = false
+            _autoBackupVersion.value = _autoBackupVersion.value + 1L
         }
     }
 
@@ -1581,7 +1593,7 @@ class FinanceRepository @Inject constructor(
                 paymentMethod = paymentMethod,
                 recurringSourceId = recurringSourceId ?: existingTx?.recurringSourceId,
                 recurringOccurrenceDate = recurringOccurrenceDate ?: existingTx?.recurringOccurrenceDate,
-                isRefundOrReversal = isRefundOrReversal || (existingTx?.isRefundOrReversal ?: false),
+                isRefundOrReversal = isRefundOrReversal,
                 reversalOfTransactionId = reversalOfTransactionId ?: existingTx?.reversalOfTransactionId,
                 isAmountHidden = isAmountHidden ?: existingTx?.isAmountHidden ?: defaultHiddenForType
             )
@@ -2296,10 +2308,157 @@ class FinanceRepository @Inject constructor(
         }
     }
 
+    private fun perUserAutoBackupFileName(userId: String): String {
+        val shortId = userId.removePrefix("usr_").filter { it.isLetterOrDigit() }.take(8).ifBlank { "user" }
+        return "mm_auto_${shortId}.mmbak"
+    }
+
+    private suspend fun autoEnableBackupOnAuthLocked(userId: String, password: CharArray) {
+        if (password.size < BackupManager.MIN_PASSWORD_LENGTH) return
+        val existingCfg = runCatching { storageRepository.getAutoBackupConfig() }.getOrDefault(AutoBackupConfig())
+        // Respect users who already configured auto-backup or explicitly turned it off.
+        if (existingCfg.enabled || existingCfg.dismissedAutoBackupPrompt) return
+        val savedFolder = runCatching { storageRepository.getRestoreFolder() }.getOrNull()
+        val fileName = perUserAutoBackupFileName(userId)
+        val pwdString = String(password)
+        if (savedFolder != null) {
+            saveAutoBackupConfigLocked(
+                useDownloadsMediaStore = false,
+                folderTreeUri = savedFolder.first,
+                folderDisplayName = savedFolder.second,
+                backupPassword = pwdString,
+                fileName = fileName
+            )
+        } else {
+            saveAutoBackupConfigLocked(
+                useDownloadsMediaStore = true,
+                folderTreeUri = "",
+                folderDisplayName = "Downloads/MoneyManagerBackups",
+                backupPassword = pwdString,
+                fileName = fileName
+            )
+        }
+    }
+
+    suspend fun saveRestoreFolder(treeUri: String, displayName: String) = opMutex.withLock {
+        runCatching { storageRepository.saveRestoreFolder(treeUri, displayName) }
+    }
+
+    suspend fun getRestoreFolder(): Pair<String, String>? =
+        runCatching { storageRepository.getRestoreFolder() }.getOrNull()
+
+    suspend fun hasLocalAccountForPhone(rawPhone: String): Boolean {
+        val registry = runCatching { storageRepository.getUserRegistry() }.getOrNull() ?: return false
+        return registry.users.any {
+            accountVaultManager.matchesPhoneHash(rawPhone, registry.registrySaltBase64, it.phoneHashBase64)
+        }
+    }
+
+    suspend fun isLocalUserRegistryEmpty(): Boolean =
+        runCatching { storageRepository.getUserRegistry()?.users.isNullOrEmpty() }.getOrDefault(true)
+
     // --- Backup & Restore ---
 
-    suspend fun exportEncryptedBackup(password: CharArray, appVersion: String) =
-        backupManager.createEncryptedBackupJson(password, appVersion)
+    suspend fun exportEncryptedBackup(password: CharArray, appVersion: String): Pair<String, com.moneymanager.app.core.model.BackupMetadata> {
+        val profile = runCatching {
+            val session = _activeUser.value ?: return@runCatching null
+            val registry = storageRepository.getUserRegistry() ?: return@runCatching null
+            val record = registry.users.find { it.userId == session.userId } ?: return@runCatching null
+            PortableAccountProfile(
+                userId = record.userId,
+                displayName = record.displayName,
+                phoneHashBase64 = record.phoneHashBase64,
+                registrySaltBase64 = registry.registrySaltBase64,
+                maskedPhone = record.maskedPhone,
+                biometricEnabled = record.biometricEnabled,
+                createdAt = record.createdAt
+            )
+        }.getOrNull()
+        return backupManager.createEncryptedBackupJson(
+            password = password,
+            appVersion = appVersion,
+            accountProfile = profile
+        )
+    }
+
+    /**
+     * Reinstall recovery flow: decrypts a `.mmbak` file with the user's password, verifies the
+     * mobile number matches the encrypted [PortableAccountProfile] (when present), registers or
+     * reuses the local account, restores every encrypted collection (accounts, transactions,
+     * budgets, goals, recurring, loans, multi-group collections, reminders, settings),
+     * re-enables auto-backup into the same folder, and signs the user straight into Dashboard.
+     */
+    suspend fun restoreAndLoginFromBackupEnvelope(
+        envelopeJson: String,
+        rawPhone: String,
+        password: CharArray,
+        sourceFolderTreeUri: String? = null,
+        sourceFolderDisplayName: String? = null
+    ): Result<ActiveUserSession> = opMutex.withLock {
+        runCatching {
+            val normalizedPhone = accountVaultManager.normalizePhoneNumber(rawPhone)
+                ?: throw IllegalArgumentException("Enter a valid mobile number (10–15 digits).")
+            val preview = backupManager.decryptAndVerifyBackup(envelopeJson, password)
+            val profile = preview.payload.accountProfile
+            if (profile != null) {
+                val matches = accountVaultManager.matchesPhoneHash(
+                    rawPhone = normalizedPhone,
+                    registrySaltBase64 = profile.registrySaltBase64,
+                    expectedPhoneHashBase64 = profile.phoneHashBase64
+                )
+                require(matches) { "This backup belongs to a different mobile number." }
+            }
+
+            val registry = storageRepository.getUserRegistry() ?: accountVaultManager.createEmptyRegistry()
+            val existingRecord = registry.users.find {
+                accountVaultManager.matchesPhoneHash(normalizedPhone, registry.registrySaltBase64, it.phoneHashBase64)
+            }
+
+            val (updatedRegistry, record, dekBytes) = if (existingRecord == null) {
+                accountVaultManager.registerUser(
+                    registry = registry,
+                    displayName = profile?.displayName?.ifBlank { "Restored Account" } ?: "Restored Account",
+                    rawPhone = normalizedPhone,
+                    password = password
+                )
+            } else {
+                when (val authRes = accountVaultManager.authenticateUser(registry, normalizedPhone, password)) {
+                    is VaultAuthResult.Success -> Triple(authRes.updatedRegistry, authRes.record, authRes.dekBytes)
+                    is VaultAuthResult.InvalidCredentials -> throw IllegalArgumentException(authRes.message)
+                    is VaultAuthResult.LockedOut -> throw IllegalStateException("Locked. Try again in ${authRes.remainingSeconds}s.")
+                }
+            }
+
+            try {
+                storageRepository.saveUserRegistry(updatedRegistry)
+                attachAuthenticatedSessionLocked(record, dekBytes)
+                backupManager.restoreFromVerifiedPayload(preview.payload, recreateKeyIfLost = false)
+                if (!sourceFolderTreeUri.isNullOrBlank()) {
+                    storageRepository.saveRestoreFolder(
+                        sourceFolderTreeUri,
+                        sourceFolderDisplayName.orEmpty().ifBlank { "MoneyManagerBackups" }
+                    )
+                }
+                if (password.size >= BackupManager.MIN_PASSWORD_LENGTH) {
+                    val fileName = perUserAutoBackupFileName(record.userId)
+                    saveAutoBackupConfigLocked(
+                        useDownloadsMediaStore = sourceFolderTreeUri.isNullOrBlank(),
+                        folderTreeUri = sourceFolderTreeUri.orEmpty(),
+                        folderDisplayName = if (!sourceFolderTreeUri.isNullOrBlank()) {
+                            sourceFolderDisplayName.orEmpty().ifBlank { "MoneyManagerBackups" }
+                        } else "Downloads/MoneyManagerBackups",
+                        backupPassword = String(password),
+                        fileName = fileName
+                    )
+                }
+                _healthReport.value = recoveryManager.runHealthCheck()
+                loadSnapshotLocked().getOrThrow()
+                _activeUser.value ?: error("Session initialization failed.")
+            } finally {
+                dekBytes.fill(0)
+            }
+        }
+    }
 
     suspend fun previewBackup(envelopeJson: String, password: CharArray): DecryptedBackupPreview =
         backupManager.decryptAndVerifyBackup(envelopeJson, password)
@@ -2377,11 +2536,13 @@ class FinanceRepository @Inject constructor(
             require(cleanName.isNotEmpty()) { "Enter friend / person name." }
             require(amountMinorUnits > 0L) { "Amount must be greater than zero." }
             val normalizedPhone = FriendLoanSmsFormatter.normalizePhoneNumber(rawPhoneNumber)
-            if (autoSmsEnabled || sendSmsNow || normalizedPhone.isNotEmpty()) {
+            if (normalizedPhone.isNotEmpty()) {
                 require(FriendLoanSmsFormatter.isValidPhoneNumber(normalizedPhone)) {
-                    "Enter a valid phone number (7–15 digits)."
+                    "Enter a valid phone number (7–15 digits) or leave blank."
                 }
             }
+            val effectiveAutoSms = autoSmsEnabled && normalizedPhone.isNotEmpty()
+            val effectiveSendNow = sendSmsNow && normalizedPhone.isNotEmpty()
             val account = storageRepository.getAccounts().find { it.accountId == accountId && it.isActive }
                 ?: error("Select an active bank or cash account.")
             require(DateTimeUtils.parseLocalDate(loanDate) != null) { "Select a valid date." }
@@ -2401,17 +2562,17 @@ class FinanceRepository @Inject constructor(
                 accountId = account.accountId,
                 loanDate = loanDate,
                 notes = notes?.trim()?.takeIf { it.isNotEmpty() },
-                autoSmsEnabled = autoSmsEnabled && normalizedPhone.isNotEmpty(),
+                autoSmsEnabled = effectiveAutoSms,
                 reminderAfterDays = clampedDays,
-                reminderDate = if (autoSmsEnabled) reminderDate else null,
+                reminderDate = if (effectiveAutoSms) reminderDate else null,
                 customSmsMessage = customSmsMessage?.trim()?.takeIf { it.isNotEmpty() },
-                smsStatus = if (autoSmsEnabled && normalizedPhone.isNotEmpty()) SmsDeliveryStatus.SCHEDULED else SmsDeliveryStatus.NOT_SENT,
+                smsStatus = if (effectiveAutoSms) SmsDeliveryStatus.SCHEDULED else SmsDeliveryStatus.NOT_SENT,
                 isAmountHidden = settings.hideFriendsByDefault,
                 createdAt = now,
                 updatedAt = now
             )
 
-            if (sendSmsNow && normalizedPhone.isNotEmpty()) {
+            if (effectiveSendNow) {
                 val msg = FriendLoanSmsFormatter.resolveSmsMessage(loan, settings.currency, settings.dateFormat)
                 loan = applySmsDispatchResult(loan, smsSender.sendSms(normalizedPhone, msg), isAuto = false)
             }
@@ -2444,9 +2605,9 @@ class FinanceRepository @Inject constructor(
             require(cleanName.isNotEmpty()) { "Enter friend / person name." }
             require(amountMinorUnits > 0L) { "Amount must be greater than zero." }
             val normalizedPhone = FriendLoanSmsFormatter.normalizePhoneNumber(rawPhoneNumber)
-            if (autoSmsEnabled || normalizedPhone.isNotEmpty()) {
+            if (normalizedPhone.isNotEmpty()) {
                 require(FriendLoanSmsFormatter.isValidPhoneNumber(normalizedPhone)) {
-                    "Enter a valid phone number (7–15 digits)."
+                    "Enter a valid phone number (7–15 digits) or leave blank."
                 }
             }
             require(DateTimeUtils.parseLocalDate(loanDate) != null) { "Select a valid date." }
@@ -2552,6 +2713,11 @@ class FinanceRepository @Inject constructor(
     suspend fun deleteFriendLoan(loanId: String): Result<Unit> = opMutex.withLock {
         runCatching {
             val existing = storageRepository.getFriendLoans()
+            val target = existing.find { it.loanId == loanId } ?: error("Record not found.")
+            val remaining = FriendLoanSmsFormatter.remainingAmountMinorUnits(target)
+            if (!target.isSettled && remaining > 0L) {
+                throw IllegalStateException("Pending amount for '${target.friendName}' cannot be deleted. Please settle the full amount first.")
+            }
             val updated = existing.filterNot { it.loanId == loanId }
             storageRepository.saveFriendLoans(updated)
             _activeUser.value?.userId?.let { userId ->
@@ -2796,6 +2962,7 @@ class FinanceRepository @Inject constructor(
             _activeUser.value?.userId?.let { uid ->
                 runCatching { storageRepository.removeMessSmsQueueForGroup(uid, groupId) }
             }
+            persistRecomputedBalancesLocked()
             refreshSnapshotLocked()
         }
     }
@@ -3008,6 +3175,7 @@ class FinanceRepository @Inject constructor(
             )
             storageRepository.saveMessData(updated)
             syncMessSmsQueueLocked(updated, DateTimeUtils.todayIso().take(7), member?.groupId)
+            persistRecomputedBalancesLocked()
             refreshSnapshotLocked()
         }
     }
@@ -3083,6 +3251,7 @@ class FinanceRepository @Inject constructor(
             val updated = data.copy(payments = updatedPayments)
             storageRepository.saveMessData(updated)
             syncMessSmsQueueLocked(updated, DateTimeUtils.todayIso().take(7), member.groupId)
+            persistRecomputedBalancesLocked()
             refreshSnapshotLocked()
             smsResult
         }
@@ -3347,7 +3516,8 @@ class FinanceRepository @Inject constructor(
         val accounts = storageRepository.getAccounts()
         val tx = storageRepository.getAllTransactions()
         val friendLoans = storageRepository.getFriendLoans()
-        val recomputed = FinancialCalculator.recomputeAccountBalances(accounts, tx, friendLoans)
+        val messPayments = storageRepository.getMessData().payments
+        val recomputed = FinancialCalculator.recomputeAccountBalances(accounts, tx, friendLoans, messPayments)
         storageRepository.saveAccounts(recomputed)
     }
 
@@ -3358,7 +3528,8 @@ class FinanceRepository @Inject constructor(
         val accounts = FinancialCalculator.recomputeAccountBalances(
             storageRepository.getAccounts(),
             tx,
-            friendLoans
+            friendLoans,
+            messData.payments
         )
         val categories = storageRepository.getCategories()
         val budgets = storageRepository.getBudgets()

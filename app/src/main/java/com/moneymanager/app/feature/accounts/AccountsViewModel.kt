@@ -41,14 +41,16 @@ class AccountsViewModel @Inject constructor(
         val rows = FinancialCalculator.calculateAccountReport(
             snapshot.accounts,
             snapshot.transactions,
-            snapshot.friendLoans
+            snapshot.friendLoans,
+            snapshot.messData.payments
         )
         AccountsUiState(
             rows = rows,
             totalActiveBalanceMinorUnits = FinancialCalculator.calculateTotalActiveBalance(
                 snapshot.accounts,
                 snapshot.transactions,
-                snapshot.friendLoans
+                snapshot.friendLoans,
+                snapshot.messData.payments
             ),
             settings = snapshot.settings,
             balanceMasked = masked,

@@ -41,7 +41,10 @@ class MoneyFormatterAndDateTest {
         assertEquals(10_000_000L, MoneyFormatter.parseToMinorUnits("1,00,000.00"))
         assertEquals(12_550L, MoneyFormatter.parseToMinorUnits("125.5"))
         assertEquals(100L, MoneyFormatter.parseToMinorUnits("1"))
+        assertEquals(50L, MoneyFormatter.parseToMinorUnits(".50"))
+        assertEquals(-25L, MoneyFormatter.parseToMinorUnits("-.25"))
         assertNull(MoneyFormatter.parseToMinorUnits(""))
+        assertNull(MoneyFormatter.parseToMinorUnits("."))
         assertNull(MoneyFormatter.parseToMinorUnits("12.345"))
         assertNull(MoneyFormatter.parseToMinorUnits("abc"))
     }

@@ -4,6 +4,7 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -57,13 +58,16 @@ import com.moneymanager.app.core.designsystem.AppColors
 import com.moneymanager.app.core.designsystem.AppTextField
 import com.moneymanager.app.core.designsystem.AppIcons
 import com.moneymanager.app.core.designsystem.BankLogoBadge
+import com.moneymanager.app.core.designsystem.ColorfulBorderOptionChip
 import com.moneymanager.app.core.designsystem.ColorfulDateFieldCard
 import com.moneymanager.app.core.designsystem.ColorfulDatePickerDialog
+import com.moneymanager.app.core.designsystem.DynamicWrapExpandableChips
 import com.moneymanager.app.core.designsystem.IconBadge
 import com.moneymanager.app.core.designsystem.NumericAmountKeypad
 import com.moneymanager.app.core.designsystem.PremiumCard
-import com.moneymanager.app.core.designsystem.ResponsiveExpandableGrid
 import com.moneymanager.app.core.designsystem.highVisibilitySwitchColors
+import com.moneymanager.app.core.designsystem.paymentMethodAccentColor
+import com.moneymanager.app.core.designsystem.paymentMethodIcon
 import com.moneymanager.app.core.designsystem.tabular
 import com.moneymanager.app.core.designsystem.transactionTypeColor
 import com.moneymanager.app.core.device.LocalNotificationHelper
@@ -130,79 +134,120 @@ fun AddEditTransactionScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Type selector
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                TransactionType.entries.forEach { t ->
-                    val selected = form.type == t
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onTypeChange(t) },
-                        label = {
-                            Text(t.label, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-                        },
-                        modifier = Modifier.weight(1f),
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = transactionTypeColor(t),
-                            selectedLabelColor = Color.White
-                        )
-                    )
-                }
+            // Type selector (dynamic-width colorful bordered chips)
+            DynamicWrapExpandableChips(
+                items = TransactionType.entries.toList(),
+                initialVisibleCount = TransactionType.entries.size,
+                horizontalSpacing = 8.dp,
+                verticalSpacing = 6.dp,
+                accentColor = accent
+            ) { t ->
+                val selected = form.type == t
+                ColorfulBorderOptionChip(
+                    label = t.label,
+                    selected = selected,
+                    accent = transactionTypeColor(t),
+                    onClick = { onTypeChange(t) }
+                )
             }
 
-            // Amount display + custom keypad
-            PremiumCard {
+            // Amount display + custom fintech calculator keypad
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.3.dp, accent.copy(alpha = 0.35f)),
+                shadowElevation = 5.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = accent.copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.24f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        val isExpr = form.calculatedPreview != null || form.amountInput.length > 10
-                        Text(
-                            text = if (maskLiveInput) "${currency.symbol}••••" else "${currency.symbol}${form.amountInput.ifEmpty { "0.00" }}",
-                            style = if (isExpr) MaterialTheme.typography.headlineSmall.tabular() else MaterialTheme.typography.displaySmall.tabular(),
-                            color = accent,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        IconButton(onClick = { maskLiveInput = !maskLiveInput }) {
-                            Icon(
-                                imageVector = if (maskLiveInput) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                contentDescription = if (maskLiveInput) "Show amount" else "Hide amount",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    if (!maskLiveInput && form.calculatedPreview != null) {
-                        androidx.compose.material3.Surface(
-                            color = accent.copy(alpha = 0.14f),
-                            shape = RoundedCornerShape(10.dp)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    color = accent.copy(alpha = 0.16f),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Text(
+                                        text = if (form.calculatedPreview != null) "CALCULATOR LIVE" else form.type.label.uppercase(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = accent,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { maskLiveInput = !maskLiveInput },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (maskLiveInput) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                        contentDescription = if (maskLiveInput) "Show amount" else "Hide amount",
+                                        tint = accent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            val isExpr = form.calculatedPreview != null || form.amountInput.length > 10
                             Text(
-                                text = "= ${currency.symbol}${form.calculatedPreview}",
-                                style = MaterialTheme.typography.titleMedium.tabular(),
+                                text = if (maskLiveInput) "${currency.symbol}••••••" else "${currency.symbol}${form.amountInput.ifEmpty { "0.00" }}",
+                                style = (if (isExpr) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.displaySmall).tabular(),
                                 fontWeight = FontWeight.Bold,
                                 color = accent,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.fillMaxWidth()
                             )
+                            if (!maskLiveInput && form.calculatedPreview != null) {
+                                Surface(
+                                    color = accent,
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(
+                                        text = "= ${currency.symbol}${form.calculatedPreview}",
+                                        style = MaterialTheme.typography.titleSmall.tabular(),
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            if (!form.calcError.isNullOrBlank()) {
+                                Surface(
+                                    color = AppColors.Expense.copy(alpha = 0.14f),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Text(
+                                        text = form.calcError,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = AppColors.Expense,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
                         }
-                    }
-                    if (!form.calcError.isNullOrBlank()) {
-                        Text(
-                            text = form.calcError,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = AppColors.Expense
-                        )
                     }
                     NumericAmountKeypad(
                         onDigit = onDigit,
@@ -237,55 +282,34 @@ fun AddEditTransactionScreen(
                         text = if (form.type == TransactionType.TRANSFER) "From Account" else "Account",
                         style = MaterialTheme.typography.titleSmall
                     )
-                    ResponsiveExpandableGrid(
+                    DynamicWrapExpandableChips(
                         items = activeAccounts,
-                        minItemWidth = 148.dp,
-                        initialRows = 2,
-                        minColumns = 2,
-                        maxColumns = 3,
+                        initialVisibleCount = 6,
+                        horizontalSpacing = 7.dp,
+                        verticalSpacing = 7.dp,
                         accentColor = accent
                     ) { acc ->
                         val isCard = acc.accountType == AccountType.CREDIT_CARD
                         val chipLabel = if (isCard && !acc.accountName.contains("card", ignoreCase = true)) {
                             "${acc.accountName} (CARD)"
                         } else acc.accountName
-                        val chipColor = if (isCard) Color(0xFF7C3AED) else MaterialTheme.colorScheme.primary
-                        val selected = form.accountId == acc.accountId
-                        Surface(
+                        val chipColor = if (isCard) Color(0xFF7C3AED) else Color(acc.accountColor)
+                        ColorfulBorderOptionChip(
+                            label = chipLabel,
+                            selected = form.accountId == acc.accountId,
+                            accent = chipColor,
                             onClick = { onAccountChange(acc.accountId) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) chipColor else MaterialTheme.colorScheme.surface,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(
-                                    width = if (selected || isCard) 1.4.dp else 1.dp,
-                                    color = if (selected) chipColor else if (isCard) Color(0xFF7C3AED).copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline,
-                                    shape = RoundedCornerShape(12.dp)
-                                )
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
+                            leadingContent = {
                                 BankLogoBadge(
                                     bankCode = acc.bankCode,
                                     accountName = acc.accountName,
                                     accountType = acc.accountType,
                                     fallbackColor = acc.accountColor,
                                     cashIconKey = acc.accountIcon,
-                                    size = 22.dp
-                                )
-                                Text(
-                                    text = chipLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    size = 20.dp
                                 )
                             }
-                        }
+                        )
                     }
                 }
             }
@@ -302,52 +326,31 @@ fun AddEditTransactionScreen(
                             color = AppColors.Warning
                         )
                     } else {
-                        ResponsiveExpandableGrid(
+                        DynamicWrapExpandableChips(
                             items = destCandidates,
-                            minItemWidth = 148.dp,
-                            initialRows = 2,
-                            minColumns = 2,
-                            maxColumns = 3,
+                            initialVisibleCount = 6,
+                            horizontalSpacing = 7.dp,
+                            verticalSpacing = 7.dp,
                             accentColor = AppColors.Teal
                         ) { acc ->
                             val isCard = acc.accountType == AccountType.CREDIT_CARD
-                            val selected = form.destinationAccountId == acc.accountId
-                            val chipColor = if (isCard) Color(0xFF7C3AED) else AppColors.Teal
-                            Surface(
+                            val chipColor = if (isCard) Color(0xFF7C3AED) else Color(acc.accountColor)
+                            ColorfulBorderOptionChip(
+                                label = if (isCard && !acc.accountName.contains("card", ignoreCase = true)) "${acc.accountName} (CARD)" else acc.accountName,
+                                selected = form.destinationAccountId == acc.accountId,
+                                accent = chipColor,
                                 onClick = { onDestAccountChange(acc.accountId) },
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (selected) chipColor else MaterialTheme.colorScheme.surface,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .border(
-                                        width = if (selected || isCard) 1.4.dp else 1.dp,
-                                        color = if (selected) chipColor else if (isCard) Color(0xFF7C3AED).copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline,
-                                        shape = RoundedCornerShape(12.dp)
-                                    )
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
+                                leadingContent = {
                                     BankLogoBadge(
                                         bankCode = acc.bankCode,
                                         accountName = acc.accountName,
                                         accountType = acc.accountType,
                                         fallbackColor = acc.accountColor,
                                         cashIconKey = acc.accountIcon,
-                                        size = 22.dp
-                                    )
-                                    Text(
-                                        text = if (isCard && !acc.accountName.contains("card", ignoreCase = true)) "${acc.accountName} (CARD)" else acc.accountName,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        size = 20.dp
                                     )
                                 }
-                            }
+                            )
                         }
                     }
                 }
@@ -357,53 +360,30 @@ fun AddEditTransactionScreen(
             if (form.type != TransactionType.TRANSFER) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(text = "Category", style = MaterialTheme.typography.titleSmall)
-                    ResponsiveExpandableGrid(
+                    DynamicWrapExpandableChips(
                         items = matchingCategories,
-                        minItemWidth = 72.dp,
-                        initialRows = 3,
-                        minColumns = 3,
-                        maxColumns = 5,
-                        horizontalSpacing = 6.dp,
-                        verticalSpacing = 10.dp,
+                        initialVisibleCount = 10,
+                        horizontalSpacing = 7.dp,
+                        verticalSpacing = 7.dp,
                         accentColor = accent
                     ) { cat ->
                         val selected = form.categoryId == cat.categoryId
                         val catColor = Color(cat.color)
-                        Surface(
+                        ColorfulBorderOptionChip(
+                            label = cat.name,
+                            selected = selected,
+                            accent = catColor,
                             onClick = { onCategoryChange(cat.categoryId) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) catColor.copy(alpha = 0.16f) else Color.Transparent,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(
-                                    if (selected) Modifier.border(1.4.dp, catColor, RoundedCornerShape(12.dp))
-                                    else Modifier
-                                )
-                                .padding(vertical = 4.dp, horizontal = 2.dp)
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
+                            leadingContent = {
                                 IconBadge(
                                     icon = AppIcons.byKey(cat.icon),
-                                    tint = if (selected) Color.White else catColor,
-                                    backgroundColor = if (selected) catColor else catColor.copy(alpha = 0.14f),
-                                    size = 40.dp,
-                                    iconSize = 20.dp
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = cat.name,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) catColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    tint = if (selected) catColor else Color.White,
+                                    backgroundColor = if (selected) Color.White else catColor,
+                                    size = 22.dp,
+                                    iconSize = 13.dp
                                 )
                             }
-                        }
+                        )
                     }
                 }
             }
@@ -420,40 +400,29 @@ fun AddEditTransactionScreen(
             // Payment method (responsive grid, 2 initial rows + Show More)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(text = "Payment Method", style = MaterialTheme.typography.titleSmall)
-                ResponsiveExpandableGrid(
+                DynamicWrapExpandableChips(
                     items = PaymentMethod.entries.toList(),
-                    minItemWidth = 108.dp,
-                    initialRows = 2,
-                    minColumns = 2,
-                    maxColumns = 4,
-                    horizontalSpacing = 8.dp,
-                    verticalSpacing = 6.dp,
+                    initialVisibleCount = PaymentMethod.entries.size,
+                    horizontalSpacing = 7.dp,
+                    verticalSpacing = 7.dp,
                     accentColor = AppColors.Indigo
                 ) { method ->
                     val selected = form.paymentMethod == method
-                    Surface(
+                    val methodColor = paymentMethodAccentColor(method)
+                    ColorfulBorderOptionChip(
+                        label = method.label,
+                        selected = selected,
+                        accent = methodColor,
                         onClick = { onPaymentMethodChange(method) },
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (selected) AppColors.Indigo else MaterialTheme.colorScheme.surface,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(
-                                width = if (selected) 1.3.dp else 1.dp,
-                                color = if (selected) AppColors.Indigo else MaterialTheme.colorScheme.outline,
-                                shape = RoundedCornerShape(10.dp)
+                        leadingContent = {
+                            Icon(
+                                imageVector = paymentMethodIcon(method),
+                                contentDescription = null,
+                                tint = if (selected) Color.White else methodColor,
+                                modifier = Modifier.size(16.dp)
                             )
-                    ) {
-                        Text(
-                            text = method.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 9.dp)
-                        )
-                    }
+                        }
+                    )
                 }
             }
 

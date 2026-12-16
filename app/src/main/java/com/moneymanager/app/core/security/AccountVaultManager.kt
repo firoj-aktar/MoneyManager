@@ -134,14 +134,23 @@ class AccountVaultManager @Inject constructor() {
     }
 
     /**
-     * Strips formatting characters (spaces, hyphens, parentheses, leading '+') and validates
-     * length is between 10 and 15 digits.
+     * Strips formatting characters and canonicalizes Indian country-code (`+91` / `91`) or
+     * leading-zero (`0`) prefixes on 10-digit mobile numbers so `9876543210`, `09876543210`,
+     * and `+91 98765 43210` all resolve to the exact same account identity.
      */
     fun normalizePhoneNumber(raw: String): String? {
-        val trimmed = raw.trim()
-        val digits = trimmed.filter { it.isDigit() }
+        val digits = raw.trim().filter { it.isDigit() }
         if (digits.length !in MIN_PHONE_DIGITS..MAX_PHONE_DIGITS) return null
-        return digits
+        return when {
+            digits.length == 12 && digits.startsWith("91") -> digits.drop(2)
+            digits.length == 11 && digits.startsWith("0") -> digits.drop(1)
+            else -> digits
+        }
+    }
+
+    private fun rawPhoneDigits(raw: String): String? {
+        val digits = raw.trim().filter { it.isDigit() }
+        return digits.takeIf { it.length in MIN_PHONE_DIGITS..MAX_PHONE_DIGITS }
     }
 
     fun maskPhoneNumber(normalizedPhone: String): String {
@@ -167,6 +176,28 @@ class AccountVaultManager @Inject constructor() {
         return Base64.getEncoder().encodeToString(digest)
     }
 
+    fun matchesPhoneHash(
+        rawPhone: String,
+        registrySaltBase64: String,
+        expectedPhoneHashBase64: String
+    ): Boolean {
+        val candidates = candidatePhoneHashes(rawPhone, registrySaltBase64)
+        return candidates.any { hash ->
+            MessageDigest.isEqual(
+                hash.toByteArray(StandardCharsets.UTF_8),
+                expectedPhoneHashBase64.toByteArray(StandardCharsets.UTF_8)
+            )
+        }
+    }
+
+    fun candidatePhoneHashes(rawPhone: String, registrySaltBase64: String): List<String> {
+        val canonical = normalizePhoneNumber(rawPhone) ?: return emptyList()
+        val rawDigits = rawPhoneDigits(rawPhone)
+        val forms = linkedSetOf(canonical)
+        if (rawDigits != null) forms.add(rawDigits)
+        return forms.mapNotNull { form -> runCatching { hashPhone(form, registrySaltBase64) }.getOrNull() }
+    }
+
     fun registerUser(
         registry: UserRegistry,
         displayName: String,
@@ -183,12 +214,11 @@ class AccountVaultManager @Inject constructor() {
 
         val phoneHash = hashPhone(normalizedPhone, registry.registrySaltBase64)
         val exists = registry.users.any {
-            MessageDigest.isEqual(
-                it.phoneHashBase64.toByteArray(StandardCharsets.UTF_8),
-                phoneHash.toByteArray(StandardCharsets.UTF_8)
-            )
+            matchesPhoneHash(rawPhone, registry.registrySaltBase64, it.phoneHashBase64)
         }
-        require(!exists) { "An account with this mobile number already exists on this device." }
+        require(!exists) {
+            "This mobile number is already registered. Please Sign In or use a different mobile number."
+        }
 
         val userId = "usr_${UUID.randomUUID()}"
         val salt = ByteArray(SALT_LENGTH_BYTES).also { secureRandom.nextBytes(it) }
@@ -239,12 +269,8 @@ class AccountVaultManager @Inject constructor() {
         val normalizedPhone = normalizePhoneNumber(rawPhone)
             ?: return VaultAuthResult.InvalidCredentials("Invalid mobile number or password.")
 
-        val phoneHash = hashPhone(normalizedPhone, registry.registrySaltBase64)
         val record = registry.users.find {
-            MessageDigest.isEqual(
-                it.phoneHashBase64.toByteArray(StandardCharsets.UTF_8),
-                phoneHash.toByteArray(StandardCharsets.UTF_8)
-            )
+            matchesPhoneHash(rawPhone, registry.registrySaltBase64, it.phoneHashBase64)
         } ?: return VaultAuthResult.InvalidCredentials("Invalid mobile number or password.")
 
         if (record.lockoutUntilEpochMs > nowEpochMs) {

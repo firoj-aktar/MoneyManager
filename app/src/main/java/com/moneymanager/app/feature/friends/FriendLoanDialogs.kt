@@ -6,6 +6,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -63,9 +65,11 @@ import com.moneymanager.app.core.designsystem.AppColors
 import com.moneymanager.app.core.designsystem.AppTextField
 import com.moneymanager.app.core.designsystem.AppSearchField
 import com.moneymanager.app.core.designsystem.BankLogoBadge
+import com.moneymanager.app.core.designsystem.ColorfulBorderOptionChip
 import com.moneymanager.app.core.designsystem.ColorfulDateFieldCard
 import com.moneymanager.app.core.designsystem.ColorfulDatePickerDialog
 import com.moneymanager.app.core.designsystem.CompactInteractiveDialog
+import com.moneymanager.app.core.designsystem.DynamicWrapExpandableChips
 import com.moneymanager.app.core.designsystem.InteractiveRadioOption
 import com.moneymanager.app.core.designsystem.highVisibilitySwitchColors
 import com.moneymanager.app.core.device.ContactEntry
@@ -77,6 +81,7 @@ import com.moneymanager.app.core.model.FriendLoan
 import com.moneymanager.app.core.model.FriendLoanType
 import java.time.temporal.ChronoUnit
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AddEditFriendLoanDialog(
     existing: FriendLoan?,
@@ -104,7 +109,7 @@ fun AddEditFriendLoanDialog(
     }
     var loanDate by remember { mutableStateOf(existing?.loanDate ?: DateTimeUtils.todayIso()) }
     var notes by remember { mutableStateOf(existing?.notes ?: "") }
-    var autoSmsEnabled by remember { mutableStateOf(existing?.autoSmsEnabled ?: true) }
+    var autoSmsEnabled by remember { mutableStateOf(existing?.autoSmsEnabled ?: false) }
     var reminderDaysInput by remember { mutableStateOf((existing?.reminderAfterDays ?: 7).toString()) }
     var customSms by remember { mutableStateOf(existing?.customSmsMessage ?: "") }
     var sendSmsNow by remember { mutableStateOf(false) }
@@ -133,10 +138,10 @@ fun AddEditFriendLoanDialog(
         currency = currency,
         dateFormat = dateFormat
     )
+    val hasPhone = phoneNumber.isNotBlank()
     val canSave = friendName.isNotBlank() &&
         amountInput.isNotBlank() &&
-        accountId.isNotBlank() &&
-        (!autoSmsEnabled && !sendSmsNow || phoneNumber.isNotBlank())
+        accountId.isNotBlank()
 
     val headerGradient = if (loanType == FriendLoanType.LENT) {
         listOf(Color(0xFF991B1B), AppColors.Expense)
@@ -162,29 +167,29 @@ fun AddEditFriendLoanDialog(
                             accountId = accountId,
                             loanDate = loanDate,
                             notes = notes,
-                            autoSmsEnabled = autoSmsEnabled,
+                            autoSmsEnabled = autoSmsEnabled && hasPhone,
                             reminderAfterDaysInput = reminderDays.toString(),
                             customSmsMessage = customSms,
-                            sendSmsNow = sendSmsNow,
+                            sendSmsNow = sendSmsNow && hasPhone,
                             setPhoneNotification = setPhoneNotification
                         )
                     )
                 },
                 enabled = canSave,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp),
+                modifier = Modifier.heightIn(min = 36.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (loanType == FriendLoanType.LENT) AppColors.Expense else AppColors.Income
                 )
             ) {
-                Text(if (sendSmsNow) "Save & Send SMS" else "Save", style = MaterialTheme.typography.labelMedium)
+                Text(if (sendSmsNow && hasPhone) "Save & Send SMS" else "Save", style = MaterialTheme.typography.labelMedium)
             }
         },
         dismissButton = {
             TextButton(
                 onClick = onDismiss,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp)
+                modifier = Modifier.heightIn(min = 36.dp)
             ) {
                 Text("Cancel", style = MaterialTheme.typography.labelMedium)
             }
@@ -196,11 +201,11 @@ fun AddEditFriendLoanDialog(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // First-line high-visibility Radio buttons: Lent vs Borrowed
-            Row(
+            // First-line dynamic-width high-visibility Radio buttons: Lent vs Borrowed
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 FriendLoanType.entries.forEach { t ->
                     val selected = loanType == t
@@ -209,8 +214,7 @@ fun AddEditFriendLoanDialog(
                         label = t.shortLabel,
                         selected = selected,
                         accent = accent,
-                        onClick = { loanType = t },
-                        modifier = Modifier.weight(1f)
+                        onClick = { loanType = t }
                     )
                 }
             }
@@ -225,7 +229,7 @@ fun AddEditFriendLoanDialog(
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(34.dp)
+                        .heightIn(min = 34.dp)
                 ) {
                     Icon(Icons.Rounded.PersonSearch, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -236,7 +240,7 @@ fun AddEditFriendLoanDialog(
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(34.dp)
+                        .heightIn(min = 34.dp)
                 ) {
                     Icon(Icons.Rounded.Contacts, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
@@ -250,7 +254,7 @@ fun AddEditFriendLoanDialog(
                     friendName = it
                     isFromContacts = false
                 },
-                label = { Text("Person / Contact Name") },
+                label = { Text("Person / Contact Name *") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -260,7 +264,7 @@ fun AddEditFriendLoanDialog(
                     phoneNumber = it
                     isFromContacts = false
                 },
-                label = { Text("Phone Number (for SIM SMS)") },
+                label = { Text("Phone Number (optional Â· needed for SMS)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -269,7 +273,7 @@ fun AddEditFriendLoanDialog(
             AppTextField(
                 value = amountInput,
                 onValueChange = { amountInput = it },
-                label = { Text("Amount (${currency.symbol})") },
+                label = { Text("Amount (${currency.symbol}) *") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -291,32 +295,29 @@ fun AddEditFriendLoanDialog(
                     color = AppColors.Expense
                 )
             } else {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    activeAccounts.forEach { acc ->
-                        val selected = acc.accountId == accountId
-                        FilterChip(
-                            selected = selected,
-                            onClick = { accountId = acc.accountId },
-                            leadingIcon = {
-                                BankLogoBadge(
-                                    bankCode = acc.bankCode,
-                                    accountName = acc.accountName,
-                                    accountType = acc.accountType,
-                                    fallbackColor = acc.accountColor,
-                                    cashIconKey = acc.accountIcon,
-                                    size = 18.dp
-                                )
-                            },
-                            label = { Text(acc.accountName, maxLines = 1) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = AppColors.Teal.copy(alpha = 0.2f),
-                                selectedLabelColor = AppColors.Teal
+                DynamicWrapExpandableChips(
+                    items = activeAccounts,
+                    initialVisibleCount = activeAccounts.size,
+                    horizontalSpacing = 7.dp,
+                    verticalSpacing = 7.dp,
+                    accentColor = AppColors.Teal
+                ) { acc ->
+                    ColorfulBorderOptionChip(
+                        label = acc.accountName,
+                        selected = acc.accountId == accountId,
+                        accent = Color(acc.accountColor),
+                        onClick = { accountId = acc.accountId },
+                        leadingContent = {
+                            BankLogoBadge(
+                                bankCode = acc.bankCode,
+                                accountName = acc.accountName,
+                                accountType = acc.accountType,
+                                fallbackColor = acc.accountColor,
+                                cashIconKey = acc.accountIcon,
+                                size = 18.dp
                             )
-                        )
-                    }
+                        }
+                    )
                 }
             }
 
@@ -356,22 +357,38 @@ fun AddEditFriendLoanDialog(
                             }
                         }
                         Switch(
-                            checked = autoSmsEnabled,
-                            onCheckedChange = { autoSmsEnabled = it },
+                            checked = autoSmsEnabled && hasPhone,
+                            onCheckedChange = { if (hasPhone) autoSmsEnabled = it },
+                            enabled = hasPhone,
                             colors = highVisibilitySwitchColors(AppColors.Teal)
                         )
                     }
 
-                    if (autoSmsEnabled) {
+                    if (!hasPhone) {
+                        Text(
+                            "Add a phone number above (or later via Edit) to enable SIM SMS.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    if (autoSmsEnabled && hasPhone) {
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            listOf(1, 3, 7, 15, 30).forEach { d ->
-                                FilterChip(
+                            listOf(
+                                1 to AppColors.Rose,
+                                3 to Color(0xFFEA580C),
+                                7 to AppColors.Teal,
+                                15 to Color(0xFF0284C7),
+                                30 to AppColors.Indigo
+                            ).forEach { (d, chipColor) ->
+                                ColorfulBorderOptionChip(
+                                    label = "${d}d",
                                     selected = reminderDaysInput == d.toString(),
-                                    onClick = { reminderDaysInput = d.toString() },
-                                    label = { Text("${d}d") }
+                                    accent = chipColor,
+                                    onClick = { reminderDaysInput = d.toString() }
                                 )
                             }
                         }
@@ -393,7 +410,7 @@ fun AddEditFriendLoanDialog(
                         TextButton(
                             onClick = { customSms = defaultPreviewMessage },
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                            modifier = Modifier.height(26.dp)
+                            modifier = Modifier.heightIn(min = 26.dp)
                         ) {
                             Text("Fill / Edit Default", style = MaterialTheme.typography.labelSmall, color = AppColors.Teal)
                         }
@@ -412,13 +429,14 @@ fun AddEditFriendLoanDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable { sendSmsNow = !sendSmsNow }
+                                .clickable(enabled = hasPhone) { sendSmsNow = !sendSmsNow }
                                 .padding(vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Checkbox(
-                                checked = sendSmsNow,
-                                onCheckedChange = { sendSmsNow = it },
+                                checked = sendSmsNow && hasPhone,
+                                onCheckedChange = { if (hasPhone) sendSmsNow = it },
+                                enabled = hasPhone,
                                 colors = CheckboxDefaults.colors(
                                     checkedColor = AppColors.Teal,
                                     uncheckedColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
@@ -426,7 +444,8 @@ fun AddEditFriendLoanDialog(
                             )
                             Text(
                                 "Send SMS right now via SIM on save",
-                                style = MaterialTheme.typography.bodySmall
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (hasPhone) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -453,7 +472,7 @@ fun AddEditFriendLoanDialog(
                         )
                     }
 
-                    if (!hasSmsPermission && (autoSmsEnabled || sendSmsNow)) {
+                    if (!hasSmsPermission && hasPhone && (autoSmsEnabled || sendSmsNow)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -468,7 +487,7 @@ fun AddEditFriendLoanDialog(
                             TextButton(
                                 onClick = onRequestSmsPermission,
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                modifier = Modifier.height(28.dp)
+                                modifier = Modifier.heightIn(min = 28.dp)
                             ) {
                                 Text("Allow SMS", style = MaterialTheme.typography.labelSmall)
                             }
@@ -530,7 +549,7 @@ fun ContactPickerDialog(
             TextButton(
                 onClick = onDismiss,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp)
+                modifier = Modifier.heightIn(min = 36.dp)
             ) { Text("Close", style = MaterialTheme.typography.labelMedium) }
         }
     ) {
@@ -599,7 +618,7 @@ fun ContactPickerDialog(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(entry.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(
-                                        if (entry.label.isNotBlank()) "${entry.phoneNumber} · ${entry.label}" else entry.phoneNumber,
+                                        if (entry.label.isNotBlank()) "${entry.phoneNumber} Â· ${entry.label}" else entry.phoneNumber,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -648,7 +667,7 @@ fun FriendLoanPaymentDialog(
                 onClick = { onConfirm(amountInput, accountId, payDate, note) },
                 enabled = amountInput.isNotBlank() && accountId.isNotBlank(),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp),
+                modifier = Modifier.heightIn(min = 36.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
             ) { Text("Record Payment", style = MaterialTheme.typography.labelMedium) }
         },
@@ -656,7 +675,7 @@ fun FriendLoanPaymentDialog(
             TextButton(
                 onClick = onDismiss,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp)
+                modifier = Modifier.heightIn(min = 36.dp)
             ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
         }
     ) {

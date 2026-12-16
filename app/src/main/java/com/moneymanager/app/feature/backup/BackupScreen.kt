@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -182,7 +183,7 @@ fun BackupScreen(
                 }
             }
 
-            // Auto-Backup Folder (Downloads/MoneyManagerBackups — 100% offline SAF)
+            // Auto-Backup Folder (Downloads/MoneyManagerBackups â€” 100% offline SAF)
             item {
                 val cfg = state.autoBackupConfig
                 PremiumCard {
@@ -203,7 +204,7 @@ fun BackupScreen(
                             )
                         }
                         Text(
-                            "Automatically updates an encrypted .mmbak file after every action (accounts, transactions, budgets, loans, settings) — 100% offline. Use 'Auto-Backup to Downloads' with just a password, or choose a custom folder.",
+                            "Automatically updates an encrypted .mmbak file after every action (accounts, transactions, budgets, loans, settings) â€” 100% offline. Use 'Auto-Backup to Downloads' with just a password, or choose a custom folder.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -353,12 +354,12 @@ fun BackupScreen(
                                 )
                             }
                             Text(
-                                "Keystore Key: ${if (report.keyPresent) "Present" else "MISSING"}  ·  Hardware-backed: ${if (report.isHardwareBacked) "Yes" else "Standard Keystore"}",
+                                "Keystore Key: ${if (report.keyPresent) "Present" else "MISSING"}  Â·  Hardware-backed: ${if (report.isHardwareBacked) "Yes" else "Standard Keystore"}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                "Encrypted files: ${report.entries.size}  ·  Orphaned temp files cleaned: ${report.orphanedTempFilesRemoved}",
+                                "Encrypted files: ${report.entries.size}  Â·  Orphaned temp files cleaned: ${report.orphanedTempFilesRemoved}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -414,7 +415,7 @@ fun BackupScreen(
 
     if (showDownloadsAutoBackupDialog) {
         EnableAutoBackupPasswordDialog(
-            title = "Auto-Backup · Downloads",
+            title = "Auto-Backup Â· Downloads",
             description = "Set a password (min 8 chars) to automatically encrypt and update Downloads/MoneyManagerBackups/money_manager_auto_backup.mmbak after every action. Remember this password to restore after reinstalling.",
             onDismiss = { showDownloadsAutoBackupDialog = false },
             onConfirm = { pwd, confirm ->
@@ -427,7 +428,7 @@ fun BackupScreen(
     pendingAutoFolderUri?.let { treeUri ->
         val folderName = remember(treeUri) { SafBackupFolderHelper.resolveFolderDisplayName(context, treeUri) }
         EnableAutoBackupPasswordDialog(
-            title = "Enable Auto-Backup · $folderName",
+            title = "Enable Auto-Backup Â· $folderName",
             description = "Set a password (min 8 chars) to encrypt automatic backups inside '$folderName'. Remember this password to restore on a fresh install or new phone.",
             onDismiss = { pendingAutoFolderUri = null },
             onConfirm = { pwd, confirm ->
@@ -446,7 +447,7 @@ fun BackupScreen(
                 TextButton(
                     onClick = onDismissScannedFiles,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    modifier = Modifier.height(36.dp)
+                    modifier = Modifier.heightIn(min = 36.dp)
                 ) { Text("Close", style = MaterialTheme.typography.labelMedium) }
             }
         ) {
@@ -474,7 +475,7 @@ fun BackupScreen(
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(entry.displayName, style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "$modifiedLabel · ${sizeKb} KB",
+                                "$modifiedLabel Â· ${sizeKb} KB",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -516,7 +517,7 @@ fun BackupScreen(
                     },
                     enabled = pwd.isNotBlank() && confirm.isNotBlank(),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                    modifier = Modifier.height(36.dp),
+                    modifier = Modifier.heightIn(min = 36.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
                 ) { Text("Create & Save", style = MaterialTheme.typography.labelMedium) }
             },
@@ -524,13 +525,13 @@ fun BackupScreen(
                 TextButton(
                     onClick = { showExportDialog = false },
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(36.dp)
+                    modifier = Modifier.heightIn(min = 36.dp)
                 ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
             }
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Choose a strong password (minimum 8 characters). Keep it safe — backups cannot be decrypted without it.",
+                    "Choose a strong password (minimum 8 characters). Keep it safe â€” backups cannot be decrypted without it.",
                     style = MaterialTheme.typography.bodySmall
                 )
                 AppTextField(
@@ -567,7 +568,7 @@ fun BackupScreen(
                         onDecryptBackup(env, pwd)
                     },
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                    modifier = Modifier.height(36.dp),
+                    modifier = Modifier.heightIn(min = 36.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
                 ) { Text("Verify Backup", style = MaterialTheme.typography.labelMedium) }
             },
@@ -575,7 +576,7 @@ fun BackupScreen(
                 TextButton(
                     onClick = { importEnvelopePending = null },
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(36.dp)
+                    modifier = Modifier.heightIn(min = 36.dp)
                 ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
             }
         ) {
@@ -599,7 +600,7 @@ fun BackupScreen(
                 Button(
                     onClick = onConfirmRestore,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                    modifier = Modifier.height(36.dp),
+                    modifier = Modifier.heightIn(min = 36.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
                 ) { Text("Replace & Restore", style = MaterialTheme.typography.labelMedium) }
             },
@@ -607,7 +608,7 @@ fun BackupScreen(
                 TextButton(
                     onClick = onDismissPreview,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(36.dp)
+                    modifier = Modifier.heightIn(min = 36.dp)
                 ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
             }
         ) {
@@ -617,7 +618,7 @@ fun BackupScreen(
                 Text("Accounts: ${m.accountCount}")
                 Text("Categories: ${m.categoryCount}")
                 Text("Transactions: ${m.transactionCount}")
-                Text("Budgets: ${m.budgetCount}  ·  Goals: ${m.goalCount}  ·  Recurring: ${m.recurringCount}")
+                Text("Budgets: ${m.budgetCount}  Â·  Goals: ${m.goalCount}  Â·  Recurring: ${m.recurringCount}")
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "Your current dataset is snapshotted and preserved if restore fails.",
@@ -647,7 +648,7 @@ internal fun EnableAutoBackupPasswordDialog(
                 onClick = { onConfirm(pwd, confirm) },
                 enabled = pwd.length >= 8 && pwd == confirm,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp),
+                modifier = Modifier.heightIn(min = 36.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.Indigo)
             ) { Text("Save & Enable", style = MaterialTheme.typography.labelMedium) }
         },
@@ -655,7 +656,7 @@ internal fun EnableAutoBackupPasswordDialog(
             TextButton(
                 onClick = onDismiss,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp)
+                modifier = Modifier.heightIn(min = 36.dp)
             ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
         }
     ) {
@@ -691,7 +692,7 @@ private fun PasswordStrengthHint(password: String) {
     val (label, color) = when {
         password.length >= 12 && hasUpper && hasDigit && hasSymbol -> "Strong password" to AppColors.Income
         password.length >= 10 && (hasDigit || hasUpper) -> "Good password (12+ with symbol recommended)" to AppColors.Teal
-        password.length >= 8 -> "Fair — consider 12+ characters with numbers & symbols" to AppColors.Warning
+        password.length >= 8 -> "Fair â€” consider 12+ characters with numbers & symbols" to AppColors.Warning
         else -> "Too short (minimum 8 characters required)" to AppColors.Expense
     }
     Text(label, style = MaterialTheme.typography.labelSmall, color = color)

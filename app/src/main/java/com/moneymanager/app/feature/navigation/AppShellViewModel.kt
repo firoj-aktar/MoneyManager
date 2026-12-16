@@ -101,6 +101,7 @@ class AppShellViewModel @Inject constructor(
 
     fun logout() {
         viewModelScope.launch {
+            autoBackupCoordinator.flushIfPending()
             LocalNotificationHelper.cancelAllNotifications(appContext)
             financeRepository.logout()
         }

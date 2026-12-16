@@ -7,6 +7,7 @@ import com.moneymanager.app.core.model.BudgetAlertLevel
 import com.moneymanager.app.core.model.Category
 import com.moneymanager.app.core.model.FriendLoan
 import com.moneymanager.app.core.model.FriendLoanType
+import com.moneymanager.app.core.model.MessPaymentRecord
 import com.moneymanager.app.core.model.PaymentMethod
 import com.moneymanager.app.core.model.SavingsGoal
 import com.moneymanager.app.core.model.TimeFilter
@@ -155,7 +156,8 @@ object FinancialCalculator {
     fun calculateAccountBalance(
         account: Account,
         allTransactions: List<Transaction>,
-        friendLoans: List<FriendLoan> = emptyList()
+        friendLoans: List<FriendLoan> = emptyList(),
+        messPayments: List<MessPaymentRecord> = emptyList()
     ): Long {
         var balance = account.openingBalanceMinorUnits
         for (tx in allTransactions) {
@@ -196,6 +198,12 @@ object FinancialCalculator {
                 }
             }
         }
+        for (mp in messPayments) {
+            if (mp.isPaid && mp.paidAccountId == account.accountId) {
+                val amt = mp.paidAmountMinorUnits.takeIf { it > 0L } ?: mp.expectedAmountMinorUnits
+                if (amt > 0L) balance = safeAdd(balance, amt)
+            }
+        }
         return balance
     }
 
@@ -205,11 +213,12 @@ object FinancialCalculator {
     fun recomputeAccountBalances(
         accounts: List<Account>,
         allTransactions: List<Transaction>,
-        friendLoans: List<FriendLoan> = emptyList()
+        friendLoans: List<FriendLoan> = emptyList(),
+        messPayments: List<MessPaymentRecord> = emptyList()
     ): List<Account> {
         return accounts.map { account ->
             account.copy(
-                currentBalanceMinorUnits = calculateAccountBalance(account, allTransactions, friendLoans)
+                currentBalanceMinorUnits = calculateAccountBalance(account, allTransactions, friendLoans, messPayments)
             )
         }
     }
@@ -220,12 +229,13 @@ object FinancialCalculator {
     fun calculateTotalActiveBalance(
         accounts: List<Account>,
         allTransactions: List<Transaction>,
-        friendLoans: List<FriendLoan> = emptyList()
+        friendLoans: List<FriendLoan> = emptyList(),
+        messPayments: List<MessPaymentRecord> = emptyList()
     ): Long {
         var total = 0L
         for (account in accounts) {
             if (account.isActive) {
-                total = safeAdd(total, calculateAccountBalance(account, allTransactions, friendLoans))
+                total = safeAdd(total, calculateAccountBalance(account, allTransactions, friendLoans, messPayments))
             }
         }
         return total
@@ -488,7 +498,8 @@ object FinancialCalculator {
     fun calculateAccountReport(
         accounts: List<Account>,
         allTransactions: List<Transaction>,
-        friendLoans: List<FriendLoan> = emptyList()
+        friendLoans: List<FriendLoan> = emptyList(),
+        messPayments: List<MessPaymentRecord> = emptyList()
     ): List<AccountReportRow> {
         return accounts.map { account ->
             var inc = 0L
@@ -518,7 +529,7 @@ object FinancialCalculator {
                     }
                 }
             }
-            val balance = calculateAccountBalance(account, allTransactions, friendLoans)
+            val balance = calculateAccountBalance(account, allTransactions, friendLoans, messPayments)
             AccountReportRow(
                 account = account,
                 computedBalanceMinorUnits = balance,

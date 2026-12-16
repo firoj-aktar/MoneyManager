@@ -58,6 +58,7 @@ import com.moneymanager.app.core.common.MoneyFormatter
 import com.moneymanager.app.core.designsystem.AppColors
 import com.moneymanager.app.core.designsystem.AppSearchField
 import com.moneymanager.app.core.designsystem.BankLogoBadge
+import com.moneymanager.app.core.designsystem.ColorfulBorderOptionChip
 import com.moneymanager.app.core.designsystem.ColorfulDateRangePickerDialog
 import com.moneymanager.app.core.designsystem.ConfirmDialog
 import com.moneymanager.app.core.designsystem.EmptyStateView
@@ -175,17 +176,14 @@ fun TransactionsScreen(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(
+                ColorfulBorderOptionChip(
+                    label = strings.filterAll,
                     selected = state.unifiedFilter == UnifiedFilter.ALL,
+                    accent = AppColors.Indigo,
                     onClick = {
                         onUnifiedFilter(UnifiedFilter.ALL)
                         onTypeFilter(null)
-                    },
-                    label = { Text(strings.filterAll) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                    )
+                    }
                 )
                 TransactionType.entries.forEach { type ->
                     val uf = when (type) {
@@ -199,8 +197,10 @@ fun TransactionsScreen(
                         TransactionType.TRANSFER -> strings.filterTransfer
                     }
                     val isSelected = state.unifiedFilter == uf
-                    FilterChip(
+                    ColorfulBorderOptionChip(
+                        label = label,
                         selected = isSelected,
+                        accent = transactionTypeColor(type),
                         onClick = {
                             if (isSelected) {
                                 onUnifiedFilter(UnifiedFilter.ALL)
@@ -209,45 +209,36 @@ fun TransactionsScreen(
                                 onUnifiedFilter(uf)
                                 onTypeFilter(type)
                             }
-                        },
-                        label = { Text(label) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = transactionTypeColor(type),
-                            selectedLabelColor = Color.White
-                        )
+                        }
                     )
                 }
-                FilterChip(
+                ColorfulBorderOptionChip(
+                    label = strings.filterLentBorrow,
                     selected = state.unifiedFilter == UnifiedFilter.LENT_BORROW,
+                    accent = Color(0xFFD97706),
                     onClick = {
                         val next = if (state.unifiedFilter == UnifiedFilter.LENT_BORROW) UnifiedFilter.ALL else UnifiedFilter.LENT_BORROW
                         onUnifiedFilter(next)
-                    },
-                    label = { Text(strings.filterLentBorrow) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = AppColors.Warning,
-                        selectedLabelColor = Color.White
-                    )
+                    }
                 )
-                FilterChip(
+                ColorfulBorderOptionChip(
+                    label = strings.filterCollections,
                     selected = state.unifiedFilter == UnifiedFilter.COLLECTIONS,
+                    accent = AppColors.Rose,
                     onClick = {
                         val next = if (state.unifiedFilter == UnifiedFilter.COLLECTIONS) UnifiedFilter.ALL else UnifiedFilter.COLLECTIONS
                         onUnifiedFilter(next)
-                    },
-                    label = { Text(strings.filterCollections) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = AppColors.Rose,
-                        selectedLabelColor = Color.White
-                    )
+                    }
                 )
 
                 // Account Filter with Bank Logo
                 val selectedAccFilter = state.query.accountId?.let { accMap[it] }
-                FilterChip(
+                ColorfulBorderOptionChip(
+                    label = selectedAccFilter?.accountName ?: "Account",
                     selected = state.query.accountId != null,
+                    accent = selectedAccFilter?.let { Color(it.accountColor) } ?: AppColors.Teal,
                     onClick = { showAccountMenu = true },
-                    leadingIcon = {
+                    leadingContent = {
                         if (selectedAccFilter != null) {
                             BankLogoBadge(
                                 bankCode = selectedAccFilter.bankCode,
@@ -258,11 +249,13 @@ fun TransactionsScreen(
                                 size = 18.dp
                             )
                         } else {
-                            Icon(Icons.Rounded.FilterList, contentDescription = null)
+                            Icon(
+                                Icons.Rounded.FilterList,
+                                contentDescription = null,
+                                tint = AppColors.Teal,
+                                modifier = Modifier.size(16.dp)
+                            )
                         }
-                    },
-                    label = {
-                        Text(selectedAccFilter?.accountName ?: "Account")
                     }
                 )
                 DropdownMenu(expanded = showAccountMenu, onDismissRequest = { showAccountMenu = false }) {
@@ -289,12 +282,12 @@ fun TransactionsScreen(
                 }
 
                 // Category Filter
-                FilterChip(
-                    selected = state.query.categoryId != null,
-                    onClick = { showCategoryMenu = true },
-                    label = {
-                        Text(state.query.categoryId?.let { catMap[it]?.name } ?: "Category")
-                    }
+                val selectedCatFilter = state.query.categoryId?.let { catMap[it] }
+                ColorfulBorderOptionChip(
+                    label = selectedCatFilter?.name ?: "Category",
+                    selected = selectedCatFilter != null,
+                    accent = selectedCatFilter?.let { Color(it.color) } ?: Color(0xFF7C3AED),
+                    onClick = { showCategoryMenu = true }
                 )
                 DropdownMenu(expanded = showCategoryMenu, onDismissRequest = { showCategoryMenu = false }) {
                     DropdownMenuItem(
@@ -309,16 +302,13 @@ fun TransactionsScreen(
                     }
                 }
 
-                FilterChip(
+                ColorfulBorderOptionChip(
+                    label = if (state.query.startDate != null && state.query.endDate != null) {
+                        "${DateTimeUtils.formatShortDayMonth(state.query.startDate.toString())} - ${DateTimeUtils.formatShortDayMonth(state.query.endDate.toString())}"
+                    } else "Date Range",
                     selected = state.query.startDate != null,
-                    onClick = { showDatePicker = true },
-                    label = {
-                        Text(
-                            if (state.query.startDate != null && state.query.endDate != null) {
-                                "${DateTimeUtils.formatShortDayMonth(state.query.startDate.toString())} - ${DateTimeUtils.formatShortDayMonth(state.query.endDate.toString())}"
-                            } else "Date Range"
-                        )
-                    }
+                    accent = Color(0xFF0284C7),
+                    onClick = { showDatePicker = true }
                 )
 
                 if (hasActiveFilter) {
@@ -342,44 +332,50 @@ fun TransactionsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    FilterChip(
+                    ColorfulBorderOptionChip(
+                        label = if (allHidden) "Show All" else "Hide All",
                         selected = allHidden,
+                        accent = AppColors.Indigo,
                         onClick = { onSetAllTransactionsVisibility(null, !allHidden) },
-                        leadingIcon = {
+                        leadingContent = {
                             Icon(
                                 if (allHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                                 contentDescription = null,
-                                modifier = Modifier.height(16.dp)
+                                tint = if (allHidden) Color.White else AppColors.Indigo,
+                                modifier = Modifier.size(15.dp)
                             )
-                        },
-                        label = { Text(if (allHidden) "Show All" else "Hide All") }
+                        }
                     )
                     if (expList.isNotEmpty()) {
-                        FilterChip(
+                        ColorfulBorderOptionChip(
+                            label = if (allExpHidden) "Show Expenses" else "Hide Expenses",
                             selected = allExpHidden,
+                            accent = AppColors.Expense,
                             onClick = { onSetAllTransactionsVisibility(TransactionType.EXPENSE, !allExpHidden) },
-                            leadingIcon = {
+                            leadingContent = {
                                 Icon(
                                     if (allExpHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                                     contentDescription = null,
-                                    modifier = Modifier.height(16.dp)
+                                    tint = if (allExpHidden) Color.White else AppColors.Expense,
+                                    modifier = Modifier.size(15.dp)
                                 )
-                            },
-                            label = { Text(if (allExpHidden) "Show Expenses" else "Hide Expenses") }
+                            }
                         )
                     }
                     if (incList.isNotEmpty()) {
-                        FilterChip(
+                        ColorfulBorderOptionChip(
+                            label = if (allIncHidden) "Show Incomes" else "Hide Incomes",
                             selected = allIncHidden,
+                            accent = AppColors.Income,
                             onClick = { onSetAllTransactionsVisibility(TransactionType.INCOME, !allIncHidden) },
-                            leadingIcon = {
+                            leadingContent = {
                                 Icon(
                                     if (allIncHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                                     contentDescription = null,
-                                    modifier = Modifier.height(16.dp)
+                                    tint = if (allIncHidden) Color.White else AppColors.Income,
+                                    modifier = Modifier.size(15.dp)
                                 )
-                            },
-                            label = { Text(if (allIncHidden) "Show Incomes" else "Hide Incomes") }
+                            }
                         )
                     }
                 }
@@ -680,7 +676,7 @@ private fun DetailAccountRow(
 }
 
 @Composable
-private fun UnifiedExternalEntryCard(
+fun UnifiedExternalEntryCard(
     title: String,
     badgeLabel: String,
     badgeColor: Color,

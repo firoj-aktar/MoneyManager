@@ -10,12 +10,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
@@ -57,6 +60,7 @@ import com.moneymanager.app.core.designsystem.ColorfulDatePickerDialog
 import com.moneymanager.app.core.designsystem.CompactInteractiveDialog
 import com.moneymanager.app.core.designsystem.ConfirmDialog
 import com.moneymanager.app.core.designsystem.EmptyStateView
+import com.moneymanager.app.core.designsystem.GradientHeroCard
 import com.moneymanager.app.core.designsystem.IconBadge
 import com.moneymanager.app.core.designsystem.PremiumCard
 import com.moneymanager.app.core.designsystem.StatusPill
@@ -103,11 +107,13 @@ fun GoalsScreen(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .padding(padding),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                PremiumCard(containerColor = AppColors.DeepNavy) {
+                GradientHeroCard(
+                    gradientColors = listOf(Color(0xFF0E2949), Color(0xFF2563EB), Color(0xFF4F46E5))
+                ) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -275,7 +281,7 @@ fun GoalsScreen(
                     },
                     enabled = name.isNotBlank() && target.isNotBlank(),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                    modifier = Modifier.height(36.dp),
+                    modifier = Modifier.heightIn(min = 36.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = AppColors.Savings)
                 ) { Text("Save", style = MaterialTheme.typography.labelMedium) }
             },
@@ -283,11 +289,16 @@ fun GoalsScreen(
                 TextButton(
                     onClick = { showEditor = false },
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(36.dp)
+                    modifier = Modifier.heightIn(min = 36.dp)
                 ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
             }
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 AppTextField(value = name, onValueChange = { name = it }, label = { Text("Goal Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 AppTextField(
                     value = target,
@@ -361,7 +372,7 @@ fun GoalsScreen(
                     },
                     enabled = amount.isNotBlank(),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                    modifier = Modifier.height(36.dp),
+                    modifier = Modifier.heightIn(min = 36.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (isWithdraw) AppColors.Expense else AppColors.Savings
                     )
@@ -371,7 +382,7 @@ fun GoalsScreen(
                 TextButton(
                     onClick = { contributeTarget = null },
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(36.dp)
+                    modifier = Modifier.heightIn(min = 36.dp)
                 ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
             }
         ) {

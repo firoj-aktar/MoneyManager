@@ -124,6 +124,22 @@ class StorageRepository @Inject constructor(
         rootStorage.updateFile(UI_THEME_FILE, """{"themeMode":"${mode.name}"}""")
     }
 
+    suspend fun saveRestoreFolder(treeUri: String, displayName: String) {
+        val escapedUri = treeUri.replace("\\", "\\\\").replace("\"", "\\\"")
+        val escapedName = displayName.replace("\\", "\\\\").replace("\"", "\\\"")
+        rootStorage.updateFile(RESTORE_FOLDER_FILE, """{"treeUri":"$escapedUri","displayName":"$escapedName"}""")
+    }
+
+    suspend fun getRestoreFolder(): Pair<String, String>? {
+        return runCatching {
+            val raw = rootStorage.readFile(RESTORE_FOLDER_FILE)
+            val obj = rootStorage.json.parseToJsonElement(raw) as? kotlinx.serialization.json.JsonObject
+            val uri = (obj?.get("treeUri") as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+            val name = (obj?.get("displayName") as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+            if (uri.isNotBlank()) uri to name.ifBlank { "MoneyManagerBackups" } else null
+        }.getOrNull()
+    }
+
     suspend fun saveBiometricWrappedDek(userId: String, dekBase64: String) {
         rootStorage.updateFile(AccountVaultManager.userBiometricKeyFile(userId), """{"dek":"$dekBase64"}""")
     }
@@ -671,6 +687,7 @@ class StorageRepository @Inject constructor(
         const val SETTINGS_FILE = "settings.enc"
         const val AUTH_CONFIG_FILE = "auth-config.enc"
         const val UI_THEME_FILE = "ui-theme.enc"
+        const val RESTORE_FOLDER_FILE = "restore-folder.enc"
         const val ACTIVE_SESSION_FILE = "active-session.enc"
         const val TRANSACTIONS_DIR = "transactions"
 

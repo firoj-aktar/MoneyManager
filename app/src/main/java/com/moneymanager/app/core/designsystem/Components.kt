@@ -9,11 +9,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,10 +24,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.CreditScore
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Inbox
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -63,6 +73,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.moneymanager.app.core.model.BudgetAlertLevel
+import com.moneymanager.app.core.model.PaymentMethod
 import com.moneymanager.app.core.model.TransactionType
 import java.math.BigDecimal
 
@@ -290,7 +301,7 @@ fun LoadingView(modifier: Modifier = Modifier, label: String = "Decrypting local
 
 /**
  * Sleek modal popup with compact header & footer heights and an interactive
- * Deep Navy → Teal tinted header strip that works in both Light and Dark themes.
+ * Deep Navy â†’ Teal tinted header strip that works in both Light and Dark themes.
  */
 @Composable
 fun CompactInteractiveDialog(
@@ -402,6 +413,7 @@ fun HighVisibilityRadioDot(
 
 /**
  * Interactive radio chip card with high-contrast dot, tinted fill, and colored border when selected.
+ * Sizes naturally to its label + logo content unless caller explicitly supplies a width modifier.
  */
 @Composable
 fun InteractiveRadioOption(
@@ -413,34 +425,194 @@ fun InteractiveRadioOption(
     leadingContent: (@Composable () -> Unit)? = null
 ) {
     val shape = RoundedCornerShape(12.dp)
-    val bgColor = if (selected) accent.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surface
-    val borderColor = if (selected) accent else MaterialTheme.colorScheme.outline
+    val bgColor = if (selected) accent.copy(alpha = 0.22f) else accent.copy(alpha = 0.05f)
+    val borderColor = if (selected) accent else accent.copy(alpha = 0.42f)
     Surface(
         onClick = onClick,
         shape = shape,
         color = bgColor,
-        border = BorderStroke(if (selected) 1.6.dp else 1.dp, borderColor),
-        shadowElevation = if (selected) 2.dp else 0.dp,
+        border = BorderStroke(if (selected) 2.dp else 1.1.dp, borderColor),
+        shadowElevation = if (selected) 4.dp else 0.dp,
         modifier = modifier
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             HighVisibilityRadioDot(selected = selected, accent = accent)
             if (leadingContent != null) {
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(7.dp))
                 leadingContent()
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(7.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                 color = if (selected) accent else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+}
+
+/**
+ * Dynamic content-width bordered option chip for multi-color selection groups.
+ * Border hugs the exact icon/logo + label width (e.g., "Cash" stays compact while "Debit Card" is wider).
+ * Selected chips pop with a saturated accent fill, thick border, elevation, and check indicator.
+ */
+@Composable
+fun ColorfulBorderOptionChip(
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    leadingContent: (@Composable () -> Unit)? = null,
+    showCheckWhenSelected: Boolean = true
+) {
+    val shape = RoundedCornerShape(12.dp)
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val unselectedBg = if (isDark) accent.copy(alpha = 0.14f) else accent.copy(alpha = 0.08f)
+    val unselectedBorder = if (isDark) accent.copy(alpha = 0.58f) else accent.copy(alpha = 0.45f)
+    val selectedBorder = if (isDark) Color.White.copy(alpha = 0.72f) else accent
+    Surface(
+        onClick = onClick,
+        shape = shape,
+        color = if (selected) accent else unselectedBg,
+        border = BorderStroke(if (selected) 2.dp else 1.2.dp, if (selected) selectedBorder else unselectedBorder),
+        shadowElevation = if (selected) 5.dp else 0.dp,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (leadingContent != null) {
+                leadingContent()
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                color = if (selected) Color.White else if (isDark) Color(0xFFF1F5F9) else accent,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (selected && showCheckWhenSelected) {
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.24f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(11.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+fun paymentMethodAccentColor(method: PaymentMethod): Color = when (method) {
+    PaymentMethod.CASH -> Color(0xFF16A36A)
+    PaymentMethod.UPI -> Color(0xFF4F46E5)
+    PaymentMethod.DEBIT_CARD -> Color(0xFF0284C7)
+    PaymentMethod.CREDIT_CARD -> Color(0xFF7C3AED)
+    PaymentMethod.BANK_TRANSFER -> Color(0xFF0F766E)
+    PaymentMethod.OTHER -> Color(0xFFD97706)
+}
+
+fun paymentMethodIcon(method: PaymentMethod): ImageVector = when (method) {
+    PaymentMethod.CASH -> Icons.Rounded.Payments
+    PaymentMethod.UPI -> Icons.Rounded.QrCode2
+    PaymentMethod.DEBIT_CARD -> Icons.Rounded.CreditCard
+    PaymentMethod.CREDIT_CARD -> Icons.Rounded.CreditScore
+    PaymentMethod.BANK_TRANSFER -> Icons.Rounded.AccountBalance
+    PaymentMethod.OTHER -> Icons.Rounded.MoreHoriz
+}
+
+fun groupTypeAccentColor(preset: String): Color = when (preset.trim().lowercase()) {
+    "school" -> Color(0xFF2563EB)
+    "mess" -> Color(0xFFEA580C)
+    "tuition" -> Color(0xFF7C3AED)
+    "hostel" -> Color(0xFF0D9488)
+    "society" -> Color(0xFF16A36A)
+    "gym" -> Color(0xFFE11D48)
+    "office" -> Color(0xFF0284C7)
+    "club" -> Color(0xFFD97706)
+    else -> Color(0xFF4F46E5)
+}
+
+/**
+ * Dynamic-width wrapping chip layout using FlowRow.
+ * Each item strictly hugs its own icon + label width instead of stretching to equal columns,
+ * and shows a "Show More (+N)" / "Show Less" toggle when [items.size] exceeds [initialVisibleCount].
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun <T> DynamicWrapExpandableChips(
+    items: List<T>,
+    initialVisibleCount: Int = items.size,
+    horizontalSpacing: Dp = 8.dp,
+    verticalSpacing: Dp = 8.dp,
+    accentColor: Color = AppColors.Teal,
+    modifier: Modifier = Modifier,
+    itemContent: @Composable (T) -> Unit
+) {
+    if (items.isEmpty()) return
+    var expanded by remember(items.size, initialVisibleCount) { mutableStateOf(false) }
+    val limit = initialVisibleCount.coerceAtLeast(1)
+    val visibleItems = if (expanded || items.size <= limit) items else items.take(limit)
+    val hiddenCount = (items.size - limit).coerceAtLeast(0)
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(horizontalSpacing),
+            verticalArrangement = Arrangement.spacedBy(verticalSpacing)
+        ) {
+            visibleItems.forEach { item ->
+                itemContent(item)
+            }
+        }
+        if (hiddenCount > 0) {
+            Surface(
+                onClick = { expanded = !expanded },
+                color = accentColor.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = if (expanded) "Show Less" else "Show More (+$hiddenCount)",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accentColor
+                    )
+                    Icon(
+                        imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -467,7 +639,7 @@ fun ConfirmDialog(
             Button(
                 onClick = onConfirm,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp),
+                modifier = Modifier.heightIn(min = 36.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (isDestructive) AppColors.Expense else AppColors.Teal
                 )
@@ -479,7 +651,7 @@ fun ConfirmDialog(
             TextButton(
                 onClick = onDismiss,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp)
+                modifier = Modifier.heightIn(min = 36.dp)
             ) {
                 Text(dismissText, style = MaterialTheme.typography.labelMedium)
             }
@@ -622,8 +794,90 @@ fun DonutChart(
 }
 
 /**
- * Clean, interactive calculator-style numeric keypad for exact monetary amount entry.
- * Supports +, −, ×, ÷, =, 00, C, backspace, and decimal entry.
+ * Reusable vibrant gradient hero card with rounded corners, soft shadow, and subtle rim highlight.
+ */
+@Composable
+fun GradientHeroCard(
+    gradientColors: List<Color>,
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 22.dp,
+    contentPadding: PaddingValues = PaddingValues(18.dp),
+    content: @Composable () -> Unit
+) {
+    val shape = RoundedCornerShape(cornerRadius)
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = shape,
+        shadowElevation = 6.dp,
+        color = Color.Transparent,
+        border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.16f))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Brush.linearGradient(gradientColors))
+                .padding(contentPadding)
+        ) {
+            content()
+        }
+    }
+}
+
+/**
+ * Compact multi-color bordered stat metric tile for summaries and reports.
+ */
+@Composable
+fun StatMetricTile(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = accent.copy(alpha = if (isDark) 0.16f else 0.09f),
+        border = BorderStroke(1.dp, accent.copy(alpha = if (isDark) 0.45f else 0.28f))
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(accent)
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium.tabular(),
+                fontWeight = FontWeight.Bold,
+                color = if (isDark) accent.copy(alpha = 0.95f) else accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/**
+ * Premium tactile fintech calculator keypad for exact monetary amount entry.
+ * Features a framed tray, elevated digit keys, individually color-coded operator pills
+ * (Ã· Violet, Ã— Indigo, âˆ’ Sky Blue, + Teal), coral Clear, amber Backspace, and gradient Equals.
  */
 @Composable
 fun NumericAmountKeypad(
@@ -636,32 +890,46 @@ fun NumericAmountKeypad(
     accentColor: Color = AppColors.Teal,
     modifier: Modifier = Modifier
 ) {
-    val keyHeight = 46.dp
-    val gap = 7.dp
-    val opBg = AppColors.Indigo.copy(alpha = 0.14f)
-    val opText = AppColors.Indigo
-    val numBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
-    val numText = MaterialTheme.colorScheme.onSurface
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val keyHeight = 49.dp
+    val gap = 8.dp
+    val keyShape = RoundedCornerShape(15.dp)
+
+    val trayBg = if (isDark) Color(0xFF0C1829) else Color(0xFFF1F5FC)
+    val trayBorder = if (isDark) Color(0xFF253B5B) else Color(0xFFD5E0F0)
+
+    val numBg = if (isDark) Color(0xFF1A2D48) else Color(0xFFFFFFFF)
+    val numBorder = if (isDark) Color(0xFF2E476B) else Color(0xFFD6E0EE)
+    val numText = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
+
+    val clearAccent = Color(0xFFE5484D)
+    val divAccent = Color(0xFF7C3AED)
+    val mulAccent = Color(0xFF4F46E5)
+    val subAccent = Color(0xFF0284C7)
+    val addAccent = Color(0xFF0D9488)
+    val backAccent = Color(0xFFD97706)
 
     @Composable
     fun KeyTile(
         label: String,
         bg: Color,
         fg: Color,
-        height: androidx.compose.ui.unit.Dp = keyHeight,
-        fontSize: androidx.compose.ui.unit.TextUnit = 19.sp,
+        border: Color,
+        height: Dp = keyHeight,
+        fontSize: androidx.compose.ui.unit.TextUnit = 21.sp,
+        fontWeight: FontWeight = FontWeight.Bold,
+        elevation: Dp = if (isDark) 1.dp else 2.dp,
         isBackspace: Boolean = false,
         onClick: () -> Unit,
         tileModifier: Modifier = Modifier
     ) {
         Surface(
-            modifier = tileModifier
-                .height(height)
-                .clip(RoundedCornerShape(12.dp))
-                .clickable { onClick() },
+            onClick = onClick,
+            modifier = tileModifier.height(height),
             color = bg,
-            shape = RoundedCornerShape(12.dp),
-            shadowElevation = 1.dp
+            shape = keyShape,
+            border = BorderStroke(1.1.dp, border),
+            shadowElevation = elevation
         ) {
             Box(contentAlignment = Alignment.Center) {
                 if (isBackspace) {
@@ -669,75 +937,144 @@ fun NumericAmountKeypad(
                         imageVector = Icons.AutoMirrored.Rounded.Backspace,
                         contentDescription = "Delete",
                         tint = fg,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(21.dp)
                     )
                 } else {
                     Text(
                         text = label,
                         fontSize = fontSize,
-                        fontWeight = FontWeight.SemiBold,
-                        color = fg
+                        fontWeight = fontWeight,
+                        color = fg,
+                        style = MaterialTheme.typography.titleLarge.tabular()
                     )
                 }
             }
         }
     }
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(gap)
+    @Composable
+    fun AccentKeyTile(
+        label: String,
+        accent: Color,
+        isBackspace: Boolean = false,
+        fontSize: androidx.compose.ui.unit.TextUnit = 23.sp,
+        onClick: () -> Unit,
+        tileModifier: Modifier = Modifier
     ) {
-        // Row 1: C  ÷  ×  ⌫
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-            KeyTile("C", AppColors.Expense.copy(alpha = 0.14f), AppColors.Expense, fontSize = 18.sp, onClick = onClear, tileModifier = Modifier.weight(1f))
-            KeyTile("÷", opBg, opText, fontSize = 22.sp, onClick = { onOperator("÷") }, tileModifier = Modifier.weight(1f))
-            KeyTile("×", opBg, opText, fontSize = 22.sp, onClick = { onOperator("×") }, tileModifier = Modifier.weight(1f))
-            KeyTile("", AppColors.Warning.copy(alpha = 0.16f), AppColors.Warning, isBackspace = true, onClick = onBackspace, tileModifier = Modifier.weight(1f))
-        }
-        // Row 2: 7  8  9  −
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-            KeyTile("7", numBg, numText, onClick = { onDigit("7") }, tileModifier = Modifier.weight(1f))
-            KeyTile("8", numBg, numText, onClick = { onDigit("8") }, tileModifier = Modifier.weight(1f))
-            KeyTile("9", numBg, numText, onClick = { onDigit("9") }, tileModifier = Modifier.weight(1f))
-            KeyTile("−", opBg, opText, fontSize = 22.sp, onClick = { onOperator("−") }, tileModifier = Modifier.weight(1f))
-        }
-        // Row 3: 4  5  6  +
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-            KeyTile("4", numBg, numText, onClick = { onDigit("4") }, tileModifier = Modifier.weight(1f))
-            KeyTile("5", numBg, numText, onClick = { onDigit("5") }, tileModifier = Modifier.weight(1f))
-            KeyTile("6", numBg, numText, onClick = { onDigit("6") }, tileModifier = Modifier.weight(1f))
-            KeyTile("+", opBg, opText, fontSize = 22.sp, onClick = { onOperator("+") }, tileModifier = Modifier.weight(1f))
-        }
-        // Rows 4-5: (1 2 3 / 00 0 .) + tall (=)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(gap),
-            verticalAlignment = Alignment.CenterVertically
+        KeyTile(
+            label = label,
+            bg = accent.copy(alpha = if (isDark) 0.22f else 0.12f),
+            fg = if (isDark) accent.copy(alpha = 0.96f) else accent,
+            border = accent.copy(alpha = if (isDark) 0.56f else 0.36f),
+            fontSize = fontSize,
+            fontWeight = FontWeight.Bold,
+            elevation = if (isDark) 0.dp else 1.dp,
+            isBackspace = isBackspace,
+            onClick = onClick,
+            tileModifier = tileModifier
+        )
+    }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = trayBg,
+        border = BorderStroke(1.dp, trayBorder)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(gap)
         ) {
-            Column(
-                modifier = Modifier.weight(3f),
-                verticalArrangement = Arrangement.spacedBy(gap)
+            // Row 1: C  Ã·  Ã—  âŒ«
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                AccentKeyTile("C", clearAccent, fontSize = 18.sp, onClick = onClear, tileModifier = Modifier.weight(1f))
+                AccentKeyTile("Ã·", divAccent, onClick = { onOperator("Ã·") }, tileModifier = Modifier.weight(1f))
+                AccentKeyTile("Ã—", mulAccent, onClick = { onOperator("Ã—") }, tileModifier = Modifier.weight(1f))
+                AccentKeyTile("", backAccent, isBackspace = true, onClick = onBackspace, tileModifier = Modifier.weight(1f))
+            }
+            // Row 2: 7  8  9  âˆ’
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                KeyTile("7", numBg, numText, numBorder, onClick = { onDigit("7") }, tileModifier = Modifier.weight(1f))
+                KeyTile("8", numBg, numText, numBorder, onClick = { onDigit("8") }, tileModifier = Modifier.weight(1f))
+                KeyTile("9", numBg, numText, numBorder, onClick = { onDigit("9") }, tileModifier = Modifier.weight(1f))
+                AccentKeyTile("âˆ’", subAccent, onClick = { onOperator("âˆ’") }, tileModifier = Modifier.weight(1f))
+            }
+            // Row 3: 4  5  6  +
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                KeyTile("4", numBg, numText, numBorder, onClick = { onDigit("4") }, tileModifier = Modifier.weight(1f))
+                KeyTile("5", numBg, numText, numBorder, onClick = { onDigit("5") }, tileModifier = Modifier.weight(1f))
+                KeyTile("6", numBg, numText, numBorder, onClick = { onDigit("6") }, tileModifier = Modifier.weight(1f))
+                AccentKeyTile("+", addAccent, onClick = { onOperator("+") }, tileModifier = Modifier.weight(1f))
+            }
+            // Rows 4-5: (1 2 3 / 00 0 .) + tall gradient (=)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    KeyTile("1", numBg, numText, onClick = { onDigit("1") }, tileModifier = Modifier.weight(1f))
-                    KeyTile("2", numBg, numText, onClick = { onDigit("2") }, tileModifier = Modifier.weight(1f))
-                    KeyTile("3", numBg, numText, onClick = { onDigit("3") }, tileModifier = Modifier.weight(1f))
+                Column(
+                    modifier = Modifier.weight(3f),
+                    verticalArrangement = Arrangement.spacedBy(gap)
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                        KeyTile("1", numBg, numText, numBorder, onClick = { onDigit("1") }, tileModifier = Modifier.weight(1f))
+                        KeyTile("2", numBg, numText, numBorder, onClick = { onDigit("2") }, tileModifier = Modifier.weight(1f))
+                        KeyTile("3", numBg, numText, numBorder, onClick = { onDigit("3") }, tileModifier = Modifier.weight(1f))
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                        KeyTile("00", numBg, numText, numBorder, fontSize = 18.sp, onClick = { onDigit("00") }, tileModifier = Modifier.weight(1f))
+                        KeyTile("0", numBg, numText, numBorder, onClick = { onDigit("0") }, tileModifier = Modifier.weight(1f))
+                        KeyTile(".", numBg, numText, numBorder, fontSize = 26.sp, onClick = onDecimal, tileModifier = Modifier.weight(1f))
+                    }
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    KeyTile("00", numBg, numText, fontSize = 17.sp, onClick = { onDigit("00") }, tileModifier = Modifier.weight(1f))
-                    KeyTile("0", numBg, numText, onClick = { onDigit("0") }, tileModifier = Modifier.weight(1f))
-                    KeyTile(".", numBg, numText, fontSize = 22.sp, onClick = onDecimal, tileModifier = Modifier.weight(1f))
+                val eqShape = RoundedCornerShape(16.dp)
+                val eqGradient = Brush.verticalGradient(
+                    listOf(
+                        accentColor,
+                        Color(
+                            red = (accentColor.red * 0.72f).coerceIn(0f, 1f),
+                            green = (accentColor.green * 0.72f).coerceIn(0f, 1f),
+                            blue = (accentColor.blue * 0.85f).coerceIn(0f, 1f)
+                        )
+                    )
+                )
+                Surface(
+                    onClick = onEquals,
+                    shape = eqShape,
+                    color = Color.Transparent,
+                    border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.25f)),
+                    shadowElevation = 5.dp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(keyHeight * 2 + gap)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(keyHeight * 2 + gap)
+                            .background(eqGradient),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = "=",
+                                fontSize = 30.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "CALC",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White.copy(alpha = 0.88f),
+                                letterSpacing = 0.8.sp
+                            )
+                        }
+                    }
                 }
             }
-            KeyTile(
-                label = "=",
-                bg = accentColor,
-                fg = Color.White,
-                height = keyHeight * 2 + gap,
-                fontSize = 26.sp,
-                onClick = onEquals,
-                tileModifier = Modifier.weight(1f)
-            )
         }
     }
 }

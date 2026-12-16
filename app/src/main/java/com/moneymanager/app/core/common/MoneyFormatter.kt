@@ -77,7 +77,7 @@ object MoneyFormatter {
     fun parseToMinorUnits(rawInput: String): Long? {
         val cleaned = rawInput.trim().replace(",", "").replace(" ", "")
         if (cleaned.isEmpty()) return null
-        if (!Regex("^-?\\d+(\\.\\d{0,2})?$").matches(cleaned)) return null
+        if (!Regex("^-?(\\d+(\\.\\d{0,2})?|\\.\\d{1,2})$").matches(cleaned)) return null
         return try {
             val bd = BigDecimal(cleaned).movePointRight(2).setScale(0, RoundingMode.UNNECESSARY)
             val result = bd.longValueExact()

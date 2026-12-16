@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
@@ -58,10 +60,12 @@ import com.moneymanager.app.core.common.MoneyFormatter
 import com.moneymanager.app.core.designsystem.AppColors
 import com.moneymanager.app.core.designsystem.AppTextField
 import com.moneymanager.app.core.designsystem.AppIcons
+import com.moneymanager.app.core.designsystem.ColorfulBorderOptionChip
 import com.moneymanager.app.core.designsystem.CompactInteractiveDialog
 import com.moneymanager.app.core.designsystem.IconBadge
 import com.moneymanager.app.core.designsystem.InteractiveRadioOption
 import com.moneymanager.app.core.designsystem.PremiumCard
+import com.moneymanager.app.core.designsystem.transactionTypeColor
 import com.moneymanager.app.core.model.Category
 import com.moneymanager.app.core.model.DefaultCatalog
 import com.moneymanager.app.core.model.TransactionType
@@ -123,7 +127,7 @@ fun CategoriesScreen(
             }
 
             LazyColumn(
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(filtered, key = { it.categoryId }) { cat ->
@@ -138,7 +142,7 @@ fun CategoriesScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(cat.name, style = MaterialTheme.typography.titleSmall)
                                 val budgetNote = cat.monthlyBudgetMinorUnits?.let {
-                                    " · Budget ${MoneyFormatter.format(it, state.settings.currency)}"
+                                    " Â· Budget ${MoneyFormatter.format(it, state.settings.currency)}"
                                 } ?: ""
                                 Text(
                                     "$usage transaction(s)$budgetNote",
@@ -191,7 +195,7 @@ fun CategoriesScreen(
                     },
                     enabled = usage == 0 || chosenReassignId != null,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                    modifier = Modifier.height(36.dp),
+                    modifier = Modifier.heightIn(min = 36.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = AppColors.Expense)
                 ) { Text(if (usage > 0) "Reassign & Delete" else "Delete", style = MaterialTheme.typography.labelMedium) }
             },
@@ -199,7 +203,7 @@ fun CategoriesScreen(
                 TextButton(
                     onClick = { deletingCategory = null },
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(36.dp)
+                    modifier = Modifier.heightIn(min = 36.dp)
                 ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
             }
         ) {
@@ -258,7 +262,7 @@ private fun CategoryEditorDialog(
                 onClick = { onSave(name, type, icon, color, budget) },
                 enabled = name.isNotBlank(),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp),
+                modifier = Modifier.heightIn(min = 36.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
             ) { Text("Save", style = MaterialTheme.typography.labelMedium) }
         },
@@ -266,11 +270,16 @@ private fun CategoryEditorDialog(
             TextButton(
                 onClick = onDismiss,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp)
+                modifier = Modifier.heightIn(min = 36.dp)
             ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
         }
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            modifier = Modifier
+                .heightIn(max = 420.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             AppTextField(
                 value = name,
                 onValueChange = { name = it },
@@ -281,10 +290,11 @@ private fun CategoryEditorDialog(
             if (existing == null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(TransactionType.EXPENSE, TransactionType.INCOME).forEach { t ->
-                        FilterChip(
+                        ColorfulBorderOptionChip(
+                            label = t.label,
                             selected = type == t,
-                            onClick = { type = t },
-                            label = { Text(t.label) }
+                            accent = transactionTypeColor(t),
+                            onClick = { type = t }
                         )
                     }
                 }

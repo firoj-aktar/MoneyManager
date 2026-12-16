@@ -395,6 +395,8 @@ fun MoneyManagerNavHost() {
                             onToggleExpenseVisibility = vm::toggleExpenseSummaryVisibility,
                             onToggleSavingsVisibility = vm::toggleSavingsSummaryVisibility,
                             onToggleTransactionVisibility = vm::toggleTransactionVisibility,
+                            onToggleLoanVisibility = vm::toggleLoanVisibility,
+                            onToggleMessVisibility = vm::toggleMessVisibility,
                             onSetAllTransactionsVisibility = vm::setAllTransactionsVisibility,
                             onToggleAccountVisibility = vm::toggleAccountVisibility,
                             onSaveBankOrCash = vm::saveBankOrCashAccount,

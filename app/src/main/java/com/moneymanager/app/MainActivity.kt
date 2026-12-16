@@ -91,6 +91,8 @@ class MainActivity : FragmentActivity() {
                                 onSignIn = authViewModel::signIn,
                                 onRegister = authViewModel::register,
                                 onBiometricSuccess = authViewModel::onBiometricAuthenticated,
+                                onLinkBackupFolder = authViewModel::linkRestoreBackupFolder,
+                                onPickBackupFile = authViewModel::restoreFromPickedBackupFile,
                                 themeMode = settings.themeMode,
                                 onCycleTheme = authViewModel::cycleThemeMode
                             )

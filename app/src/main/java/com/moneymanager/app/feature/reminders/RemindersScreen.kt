@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -59,13 +60,14 @@ import com.moneymanager.app.core.common.DateTimeUtils
 import com.moneymanager.app.core.common.MoneyFormatter
 import com.moneymanager.app.core.designsystem.AppColors
 import com.moneymanager.app.core.designsystem.AppTextField
+import com.moneymanager.app.core.designsystem.ColorfulBorderOptionChip
 import com.moneymanager.app.core.designsystem.ColorfulDateFieldCard
 import com.moneymanager.app.core.designsystem.ColorfulDatePickerDialog
 import com.moneymanager.app.core.designsystem.CompactInteractiveDialog
 import com.moneymanager.app.core.designsystem.ConfirmDialog
+import com.moneymanager.app.core.designsystem.DynamicWrapExpandableChips
 import com.moneymanager.app.core.designsystem.EmptyStateView
 import com.moneymanager.app.core.designsystem.PremiumCard
-import com.moneymanager.app.core.designsystem.ResponsiveExpandableGrid
 import com.moneymanager.app.core.designsystem.StatusPill
 import com.moneymanager.app.core.designsystem.tabular
 import com.moneymanager.app.core.device.LocalNotificationHelper
@@ -151,7 +153,7 @@ fun RemindersScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("My Payment Reminders", style = MaterialTheme.typography.titleMedium, color = Color.White)
                             Text(
-                                "${state.pendingCount} pending · ${state.overdueCount} overdue · 100% offline alerts",
+                                "${state.pendingCount} pending Â· ${state.overdueCount} overdue Â· 100% offline alerts",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color(0xFFCBD8E8)
                             )
@@ -182,7 +184,7 @@ fun RemindersScreen(
                             Button(
                                 onClick = { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                modifier = Modifier.height(32.dp),
+                                modifier = Modifier.heightIn(min = 32.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.Warning)
                             ) { Text("Allow", style = MaterialTheme.typography.labelSmall) }
                         }
@@ -320,7 +322,7 @@ private fun ReminderRowCard(
                         textDecoration = if (reminder.isDone) TextDecoration.LineThrough else null
                     )
                     Text(
-                        text = "Till ${DateTimeUtils.formatDate(reminder.dueDate, dateFormat)} · $timeLabel",
+                        text = "Till ${DateTimeUtils.formatDate(reminder.dueDate, dateFormat)} Â· $timeLabel",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -359,7 +361,7 @@ private fun ReminderRowCard(
                     TextButton(
                         onClick = onNotifyNow,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier.height(30.dp)
+                        modifier = Modifier.heightIn(min = 30.dp)
                     ) {
                         Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
@@ -403,7 +405,7 @@ private fun AddEditReminderDialog(
                 onClick = { onSave(title, amount, dueDate, notifyTime, note) },
                 enabled = title.isNotBlank(),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp),
+                modifier = Modifier.heightIn(min = 36.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.Indigo)
             ) { Text("Save Reminder", style = MaterialTheme.typography.labelMedium) }
         },
@@ -411,7 +413,7 @@ private fun AddEditReminderDialog(
             TextButton(
                 onClick = onDismiss,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp)
+                modifier = Modifier.heightIn(min = 36.dp)
             ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
         }
     ) {
@@ -439,23 +441,26 @@ private fun AddEditReminderDialog(
                 onClick = { showDatePicker = true }
             )
             Text("Alert Time", style = MaterialTheme.typography.labelMedium)
-            ResponsiveExpandableGrid(
+            DynamicWrapExpandableChips(
                 items = REMINDER_TIME_SLOTS,
-                minItemWidth = 96.dp,
-                initialRows = 2,
-                minColumns = 2,
-                maxColumns = 3,
+                initialVisibleCount = REMINDER_TIME_SLOTS.size,
+                horizontalSpacing = 7.dp,
+                verticalSpacing = 7.dp,
                 accentColor = AppColors.Indigo
             ) { (value, label) ->
-                FilterChip(
+                val slotColor = when (value) {
+                    "07:00" -> Color(0xFFEA580C)
+                    "09:00" -> Color(0xFF0284C7)
+                    "12:00" -> Color(0xFFD97706)
+                    "15:00" -> Color(0xFF0D9488)
+                    "18:00" -> Color(0xFF7C3AED)
+                    else -> Color(0xFF4F46E5)
+                }
+                ColorfulBorderOptionChip(
+                    label = label,
                     selected = notifyTime == value,
-                    onClick = { notifyTime = value },
-                    label = { Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = AppColors.Indigo,
-                        selectedLabelColor = Color.White
-                    )
+                    accent = slotColor,
+                    onClick = { notifyTime = value }
                 )
             }
             AppTextField(

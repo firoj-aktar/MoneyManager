@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -71,6 +72,7 @@ import com.moneymanager.app.core.common.MoneyFormatter
 import com.moneymanager.app.core.designsystem.AppColors
 import com.moneymanager.app.core.designsystem.AppSearchField
 import com.moneymanager.app.core.designsystem.BankLogoBadge
+import com.moneymanager.app.core.designsystem.ColorfulBorderOptionChip
 import com.moneymanager.app.core.designsystem.CompactInteractiveDialog
 import com.moneymanager.app.core.designsystem.ConfirmDialog
 import com.moneymanager.app.core.designsystem.EmptyStateView
@@ -206,7 +208,7 @@ fun FriendsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                "Lent & Borrow · Net Position",
+                                "Lent & Borrow Â· Net Position",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = Color(0xFFCBD8E8)
                             )
@@ -320,7 +322,7 @@ fun FriendsScreen(
                             Button(
                                 onClick = { smsPermissionLauncher.launch(Manifest.permission.SEND_SMS) },
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                modifier = Modifier.height(32.dp),
+                                modifier = Modifier.heightIn(min = 32.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.Warning)
                             ) {
                                 Text("Allow", style = MaterialTheme.typography.labelSmall)
@@ -343,10 +345,17 @@ fun FriendsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         FriendLoanFilter.entries.forEach { f ->
-                            FilterChip(
+                            val fColor = when (f) {
+                                FriendLoanFilter.ALL -> AppColors.Indigo
+                                FriendLoanFilter.LENT -> AppColors.Expense
+                                FriendLoanFilter.BORROWED -> AppColors.Income
+                                FriendLoanFilter.SETTLED -> AppColors.Teal
+                            }
+                            ColorfulBorderOptionChip(
+                                label = f.label,
                                 selected = state.filter == f,
-                                onClick = { onSetFilter(f) },
-                                label = { Text(f.label) }
+                                accent = fColor,
+                                onClick = { onSetFilter(f) }
                             )
                         }
                     }
@@ -467,17 +476,52 @@ fun FriendsScreen(
     }
 
     deleteTarget?.let { loan ->
-        ConfirmDialog(
-            title = "Delete '${loan.friendName}'?",
-            message = "This removes the ${loan.loanType.shortLabel.lowercase()} record and reverts the linked bank/cash balance adjustment.",
-            confirmText = "Delete",
-            isDestructive = true,
-            onConfirm = {
-                deleteTarget = null
-                onDeleteLoan(loan.loanId)
-            },
-            onDismiss = { deleteTarget = null }
-        )
+        val rem = FriendLoanSmsFormatter.remainingAmountMinorUnits(loan)
+        val isPending = !loan.isSettled && rem > 0L
+        if (isPending) {
+            CompactInteractiveDialog(
+                title = "Cannot Delete Pending Entry",
+                onDismiss = { deleteTarget = null },
+                headerGradientColors = listOf(Color(0xFF92400E), AppColors.Warning),
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            deleteTarget = null
+                            paymentTarget = loan
+                        },
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                        modifier = Modifier.heightIn(min = 36.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
+                    ) {
+                        Text("Settle / Pay", style = MaterialTheme.typography.labelMedium)
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { deleteTarget = null },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.heightIn(min = 36.dp)
+                    ) { Text("Close", style = MaterialTheme.typography.labelMedium) }
+                }
+            ) {
+                Text(
+                    "Pending amount of ${MoneyFormatter.format(rem, currency)} for '${loan.friendName}' cannot be deleted. Please settle the full amount first.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        } else {
+            ConfirmDialog(
+                title = "Delete '${loan.friendName}'?",
+                message = "This removes the settled ${loan.loanType.shortLabel.lowercase()} record and updates linked balance records.",
+                confirmText = "Delete",
+                isDestructive = true,
+                onConfirm = {
+                    deleteTarget = null
+                    onDeleteLoan(loan.loanId)
+                },
+                onDismiss = { deleteTarget = null }
+            )
+        }
     }
 
     state.smsFallbackRequest?.let { req ->
@@ -493,7 +537,7 @@ fun FriendsScreen(
                         onDismissSmsFallback()
                     },
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                    modifier = Modifier.height(36.dp),
+                    modifier = Modifier.heightIn(min = 36.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
                 ) { Text("Open SMS App", style = MaterialTheme.typography.labelMedium) }
             },
@@ -501,7 +545,7 @@ fun FriendsScreen(
                 TextButton(
                     onClick = onDismissSmsFallback,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(36.dp)
+                    modifier = Modifier.heightIn(min = 36.dp)
                 ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
             }
         ) {
@@ -596,7 +640,7 @@ private fun FriendLoanCard(
                             )
                         }
                         Text(
-                            text = "${account?.accountName ?: "Account"} · ${DateTimeUtils.formatDate(loan.loanDate, dateFormat)}",
+                            text = "${account?.accountName ?: "Account"} Â· ${DateTimeUtils.formatDate(loan.loanDate, dateFormat)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -641,8 +685,8 @@ private fun FriendLoanCard(
                 if (loan.autoSmsEnabled && !loan.isSettled && loan.reminderDate != null) {
                     val label = when {
                         daysLeft == null -> "Auto-SMS: ${DateTimeUtils.formatDate(loan.reminderDate, dateFormat)}"
-                        daysLeft < 0L -> "Overdue ${-daysLeft}d · Auto-SMS"
-                        daysLeft == 0L -> "Due Today · Auto-SMS"
+                        daysLeft < 0L -> "Overdue ${-daysLeft}d Â· Auto-SMS"
+                        daysLeft == 0L -> "Due Today Â· Auto-SMS"
                         else -> "Auto-SMS in ${daysLeft}d (${DateTimeUtils.formatDate(loan.reminderDate, dateFormat)})"
                     }
                     val color = if (daysLeft != null && daysLeft <= 0L) AppColors.Warning else AppColors.Teal
@@ -650,7 +694,7 @@ private fun FriendLoanCard(
                 }
                 when (loan.smsStatus) {
                     SmsDeliveryStatus.SENT -> StatusPill(
-                        label = "SMS Sent${loan.lastSmsSentAt?.let { " · ${DateTimeUtils.formatDateTime(it, dateFormat)}" }.orEmpty()}",
+                        label = "SMS Sent${loan.lastSmsSentAt?.let { " Â· ${DateTimeUtils.formatDateTime(it, dateFormat)}" }.orEmpty()}",
                         color = AppColors.Income
                     )
                     SmsDeliveryStatus.FAILED -> StatusPill(label = "SMS Failed", color = AppColors.Expense)
@@ -674,7 +718,7 @@ private fun FriendLoanCard(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(34.dp),
+                        .heightIn(min = 34.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
                 ) {
                     if (isSendingSms) {
@@ -691,7 +735,7 @@ private fun FriendLoanCard(
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(34.dp)
+                            .heightIn(min = 34.dp)
                     ) {
                         Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
@@ -705,8 +749,14 @@ private fun FriendLoanCard(
                 IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
                     Icon(Icons.Rounded.Edit, contentDescription = "Edit", modifier = Modifier.size(17.dp))
                 }
+                val isPending = !loan.isSettled && remaining > 0L
                 IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = AppColors.Expense, modifier = Modifier.size(17.dp))
+                    Icon(
+                        Icons.Rounded.Delete,
+                        contentDescription = if (isPending) "Pending entry â€” settle first to delete" else "Delete",
+                        tint = if (isPending) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f) else AppColors.Expense,
+                        modifier = Modifier.size(17.dp)
+                    )
                 }
             }
         }

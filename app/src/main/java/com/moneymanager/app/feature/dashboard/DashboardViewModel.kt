@@ -19,6 +19,7 @@ import com.moneymanager.app.core.model.ThemeMode
 import com.moneymanager.app.core.model.TimeFilter
 import com.moneymanager.app.core.model.Transaction
 import com.moneymanager.app.core.model.TransactionType
+import com.moneymanager.app.feature.transactions.UnifiedLedgerEntry
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,6 +47,7 @@ data class DashboardUiState(
     val monthlyTrend: List<MonthlyCashFlowRow> = emptyList(),
     val categoryBreakdown: List<CategoryBreakdownItem> = emptyList(),
     val recentTransactions: List<Transaction> = emptyList(),
+    val recentEntries: List<UnifiedLedgerEntry> = emptyList(),
     val pendingRecurring: List<PendingRecurringOccurrence> = emptyList(),
     val accounts: List<Account> = emptyList(),
     val categories: List<Category> = emptyList(),
@@ -168,6 +170,35 @@ class DashboardViewModel @Inject constructor(
         // is already freshly recomputed by loadSnapshotLocked (including friendLoans).
         val totalBalance = FinancialCalculator.safeAdd(banksTotal, cashTotal)
 
+        // Build unified recent history: regular tx + People Lent/Borrow + Group Collections paid records
+        val groupsById = snapshot.messData.resolvedGroups().associateBy { it.groupId }
+        val membersById = snapshot.messData.members.associateBy { it.memberId }
+        val recentUnified = buildList<UnifiedLedgerEntry> {
+            snapshot.transactions.forEach { add(UnifiedLedgerEntry.RegularTx(it)) }
+            snapshot.friendLoans.forEach { loan ->
+                add(UnifiedLedgerEntry.LoanPrincipalEntry(loan))
+                loan.payments.forEach { pay ->
+                    add(UnifiedLedgerEntry.LoanPaymentEntry(loan, pay))
+                }
+            }
+            snapshot.messData.payments.forEach { payment ->
+                if (!payment.isPaid) return@forEach
+                val member = membersById[payment.memberId] ?: return@forEach
+                val cfg = (groupsById[payment.groupId] ?: groupsById[member.groupId] ?: snapshot.messData.groupById(null)).config
+                add(
+                    UnifiedLedgerEntry.GroupCollectionEntry(
+                        config = cfg,
+                        member = member,
+                        payment = payment,
+                        isAmountHidden = visibility.messHidden
+                    )
+                )
+            }
+        }.sortedWith(
+            compareByDescending<UnifiedLedgerEntry> { it.date }
+                .thenByDescending { it.sortTimestamp }
+        ).take(8)
+
         return DashboardUiState(
             isLoaded = true,
             totalActiveBalanceMinorUnits = totalBalance,
@@ -181,6 +212,7 @@ class DashboardViewModel @Inject constructor(
             monthlyTrend = trend,
             categoryBreakdown = breakdown,
             recentTransactions = snapshot.transactions.take(8),
+            recentEntries = recentUnified,
             pendingRecurring = snapshot.pendingRecurring,
             accounts = snapshot.accounts,
             categories = snapshot.categories,
@@ -229,6 +261,16 @@ class DashboardViewModel @Inject constructor(
         viewModelScope.launch {
             financeRepository.toggleTransactionAmountVisibility(txId)
         }
+    }
+
+    fun toggleLoanVisibility(loanId: String) {
+        viewModelScope.launch {
+            financeRepository.toggleFriendLoanAmountVisibility(loanId)
+        }
+    }
+
+    fun toggleMessVisibility() {
+        financeRepository.toggleMessVisibility()
     }
 
     fun setAllTransactionsVisibility(hidden: Boolean) {

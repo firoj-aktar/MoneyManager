@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -78,10 +79,12 @@ import com.moneymanager.app.core.common.MoneyFormatter
 import com.moneymanager.app.core.designsystem.AppColors
 import com.moneymanager.app.core.designsystem.AppSearchField
 import com.moneymanager.app.core.designsystem.BankLogoBadge
+import com.moneymanager.app.core.designsystem.ColorfulBorderOptionChip
 import com.moneymanager.app.core.designsystem.ConfirmDialog
 import com.moneymanager.app.core.designsystem.EmptyStateView
 import com.moneymanager.app.core.designsystem.PremiumCard
 import com.moneymanager.app.core.designsystem.StatusPill
+import com.moneymanager.app.core.designsystem.groupTypeAccentColor
 import com.moneymanager.app.core.designsystem.highVisibilitySwitchColors
 import com.moneymanager.app.core.designsystem.tabular
 import com.moneymanager.app.core.device.AndroidSmsSender
@@ -305,7 +308,7 @@ fun MessScreen(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .padding(padding),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Multi-Group Switcher Strip + "+ New Group" button
@@ -320,17 +323,11 @@ fun MessScreen(
                     state.groups.forEach { grp ->
                         val isSelected = grp.groupId == state.selectedGroup.groupId
                         val cnt = state.groupMemberCounts[grp.groupId] ?: 0
-                        FilterChip(
+                        ColorfulBorderOptionChip(
+                            label = "${grp.config.messName} ($cnt)",
                             selected = isSelected,
-                            onClick = { onSelectGroup(grp.groupId) },
-                            label = {
-                                Text(
-                                    "${grp.config.messName} ($cnt)",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1
-                                )
-                            }
+                            accent = groupTypeAccentColor(grp.config.groupType),
+                            onClick = { onSelectGroup(grp.groupId) }
                         )
                     }
                     Surface(
@@ -397,7 +394,7 @@ fun MessScreen(
                                         }
                                     }
                                     Text(
-                                        "SMS from Day ${state.config.reminderStartDay} · Due Day ${state.config.dueDayOfMonth} · ${
+                                        "SMS from Day ${state.config.reminderStartDay} Â· Due Day ${state.config.dueDayOfMonth} Â· ${
                                             when (state.config.repeatIntervalDays) {
                                                 0 -> "One-time"
                                                 1 -> "Daily"
@@ -475,7 +472,7 @@ fun MessScreen(
                             Button(
                                 onClick = { smsPermLauncher.launch(Manifest.permission.SEND_SMS) },
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                modifier = Modifier.height(32.dp),
+                                modifier = Modifier.heightIn(min = 32.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.Warning)
                             ) { Text("Allow", style = MaterialTheme.typography.labelSmall) }
                         }
@@ -505,7 +502,7 @@ fun MessScreen(
                                 },
                                 enabled = state.allActiveUnpaidRows.isNotEmpty(),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                modifier = Modifier.weight(1.4f).height(38.dp),
+                                modifier = Modifier.weight(1.4f).heightIn(min = 38.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.Indigo)
                             ) {
                                 Icon(Icons.Rounded.Sms, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -515,7 +512,7 @@ fun MessScreen(
                             OutlinedButton(
                                 onClick = { showSettingsDialog = true },
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                modifier = Modifier.weight(1f).height(38.dp)
+                                modifier = Modifier.weight(1f).heightIn(min = 38.dp)
                             ) {
                                 Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
@@ -525,7 +522,7 @@ fun MessScreen(
                         OutlinedButton(
                             onClick = { showImportDialog = true },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.fillMaxWidth().height(36.dp)
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp)
                         ) {
                             Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp), tint = AppColors.Teal)
                             Spacer(Modifier.width(6.dp))
@@ -881,7 +878,7 @@ private fun MessMemberCard(
                             Icon(Icons.Rounded.Contacts, contentDescription = null, modifier = Modifier.size(12.dp), tint = AppColors.Teal)
                         }
                         Text(
-                            if (!m.roomOrNote.isNullOrBlank()) "${m.phoneNumber} · ${m.roomOrNote}" else m.phoneNumber,
+                            if (!m.roomOrNote.isNullOrBlank()) "${m.phoneNumber} Â· ${m.roomOrNote}" else m.phoneNumber,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -940,7 +937,7 @@ private fun MessMemberCard(
                     onClick = onSendSmsClick,
                     enabled = m.isActive && !isSendingSms,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier.weight(1f).height(32.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 32.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = if (p.isPaid) AppColors.Income else AppColors.Teal)
                 ) {
                     if (isSendingSms) {
@@ -955,7 +952,7 @@ private fun MessMemberCard(
                     checked = m.isActive,
                     onCheckedChange = { onToggleActive() },
                     colors = highVisibilitySwitchColors(AppColors.Income),
-                    modifier = Modifier.height(26.dp)
+                    modifier = Modifier.heightIn(min = 26.dp)
                 )
                 IconButton(onClick = onEdit, modifier = Modifier.size(30.dp)) {
                     Icon(Icons.Rounded.Edit, contentDescription = "Edit member", modifier = Modifier.size(16.dp))

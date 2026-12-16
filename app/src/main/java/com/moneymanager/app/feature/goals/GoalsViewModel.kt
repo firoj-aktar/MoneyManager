@@ -39,7 +39,9 @@ class GoalsViewModel @Inject constructor(
         val progressList = snapshot.savingsGoals.map { FinancialCalculator.calculateGoalProgress(it) }
         GoalsUiState(
             goals = progressList,
-            totalSavedMinorUnits = snapshot.savingsGoals.sumOf { it.savedAmountMinorUnits },
+            totalSavedMinorUnits = snapshot.savingsGoals.fold(0L) { acc, g ->
+                FinancialCalculator.safeAdd(acc, g.savedAmountMinorUnits)
+            },
             settings = snapshot.settings,
             isHidden = vis.goalsHidden,
             feedbackMessage = feedback

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -56,12 +57,17 @@ import com.moneymanager.app.core.designsystem.BudgetProgressBar
 import com.moneymanager.app.core.designsystem.CompactInteractiveDialog
 import com.moneymanager.app.core.designsystem.ConfirmDialog
 import com.moneymanager.app.core.designsystem.EmptyStateView
+import com.moneymanager.app.core.designsystem.GradientHeroCard
 import com.moneymanager.app.core.designsystem.IconBadge
 import com.moneymanager.app.core.designsystem.PremiumCard
 import com.moneymanager.app.core.designsystem.StatusPill
 import com.moneymanager.app.core.designsystem.tabular
 import com.moneymanager.app.core.model.BudgetAlertLevel
 import com.moneymanager.app.core.model.Category
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 
 @Composable
 fun BudgetsScreen(
@@ -151,55 +157,96 @@ fun BudgetsScreen(
                     }
                 }
             } else {
-                // Overall summary card
+                // Overall summary vibrant gradient hero card
                 item {
-                    PremiumCard {
+                    val heroColors = when (progress.overallAlertLevel) {
+                        BudgetAlertLevel.NORMAL -> listOf(Color(0xFF0E2949), Color(0xFF164A6E), Color(0xFF0F8C8F))
+                        BudgetAlertLevel.WARNING_75 -> listOf(Color(0xFF78350F), Color(0xFFB45309), Color(0xFFF59E0B))
+                        BudgetAlertLevel.ALERT_90 -> listOf(Color(0xFF7C2D12), Color(0xFFC2410C), Color(0xFFF97316))
+                        BudgetAlertLevel.EXCEEDED -> listOf(Color(0xFF7F1D1D), Color(0xFFB91C1C), Color(0xFFE5484D))
+                    }
+                    val fraction = (progress.totalUtilizationPercent.toFloat() / 100f).coerceIn(0f, 1f)
+                    GradientHeroCard(gradientColors = heroColors) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(progress.budget.budgetName, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                                Text(
+                                    progress.budget.budgetName,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    modifier = Modifier.weight(1f)
+                                )
                                 IconButton(onClick = onToggleVisibility) {
                                     Icon(
                                         imageVector = if (state.isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                                         contentDescription = "Toggle budget visibility",
-                                        tint = AppColors.Teal
+                                        tint = Color.White
                                     )
                                 }
-                                BudgetAlertPill(progress.overallAlertLevel)
+                                Surface(
+                                    color = Color.White.copy(alpha = 0.22f),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(
+                                        text = when (progress.overallAlertLevel) {
+                                            BudgetAlertLevel.NORMAL -> "On Track"
+                                            BudgetAlertLevel.WARNING_75 -> "75% Warning"
+                                            BudgetAlertLevel.ALERT_90 -> "90% Alert"
+                                            BudgetAlertLevel.EXCEEDED -> "Exceeded"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                    )
+                                }
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column {
-                                    Text("Spent", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("Spent", style = MaterialTheme.typography.labelSmall, color = Color(0xFFE2E8F0))
                                     Text(
                                         MoneyFormatter.format(progress.totalSpentMinorUnits, currency, maskBalance = state.isHidden),
                                         style = MaterialTheme.typography.titleLarge.tabular(),
-                                        color = AppColors.Expense
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
                                     )
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(
                                         if (progress.totalRemainingMinorUnits >= 0L) "Remaining" else "Exceeded by",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = Color(0xFFE2E8F0)
                                     )
                                     Text(
                                         MoneyFormatter.format(kotlin.math.abs(progress.totalRemainingMinorUnits), currency, maskBalance = state.isHidden),
                                         style = MaterialTheme.typography.titleLarge.tabular(),
-                                        color = if (progress.totalRemainingMinorUnits >= 0L) AppColors.Income else AppColors.Expense
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (progress.totalRemainingMinorUnits >= 0L) Color(0xFFBBF7D0) else Color(0xFFFECACA)
                                     )
                                 }
                             }
-                            BudgetProgressBar(
-                                utilizationPercent = progress.totalUtilizationPercent,
-                                alertLevel = progress.overallAlertLevel,
-                                height = 10.dp
-                            )
+                            androidx.compose.foundation.layout.Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(10.dp)
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(Color.White.copy(alpha = 0.24f))
+                            ) {
+                                androidx.compose.foundation.layout.Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(fraction)
+                                        .height(10.dp)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(Color.White)
+                                )
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
@@ -207,17 +254,19 @@ fun BudgetsScreen(
                                 Text(
                                     "Limit: ${MoneyFormatter.format(progress.budget.totalLimitMinorUnits, currency, maskBalance = state.isHidden)}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = Color(0xFFE2E8F0)
                                 )
                                 Text(
                                     "${progress.totalUtilizationPercent.toPlainString()}% used",
-                                    style = MaterialTheme.typography.labelMedium.tabular()
+                                    style = MaterialTheme.typography.labelMedium.tabular(),
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
                                 )
                             }
                             Text(
                                 "Transfers and income are excluded from expense budgets.",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = Color(0xFFCDE7EC)
                             )
                         }
                     }
@@ -356,7 +405,7 @@ private fun BudgetEditorDialog(
                 onClick = { onSave(name, totalLimit, categoryLimits.toMap()) },
                 enabled = totalLimit.isNotBlank(),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp),
+                modifier = Modifier.heightIn(min = 36.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
             ) { Text("Save", style = MaterialTheme.typography.labelMedium) }
         },
@@ -364,7 +413,7 @@ private fun BudgetEditorDialog(
             TextButton(
                 onClick = onDismiss,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp)
+                modifier = Modifier.heightIn(min = 36.dp)
             ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
         }
     ) {

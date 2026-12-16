@@ -6,6 +6,7 @@ import com.moneymanager.app.core.data.FinanceRepository
 import com.moneymanager.app.core.device.SmsSendResult
 import com.moneymanager.app.core.device.SmsSender
 import com.moneymanager.app.core.domain.MessMessageFormatter
+import com.moneymanager.app.core.model.AccountType
 import com.moneymanager.app.core.model.MessDefaultTemplates
 import com.moneymanager.app.core.security.AccountVaultManager
 import com.moneymanager.app.core.security.AuthManager
@@ -150,5 +151,60 @@ class MessManagerTest {
         // Logout scrubs mess SMS queue for privacy
         repo.logout()
         assertEquals(0, storageRepo.getMessSmsQueues().size)
+    }
+
+    @Test
+    fun `paid group collection updates selected bank balance and reverses on unpaid and delete without inflating income`() = runTest {
+        val sms = FakeSmsSender()
+        val (repo, _) = createEnv(sms)
+        repo.initializeSecurityState()
+        repo.registerAccount("GroupAdmin", "9876543288", "pass123".toCharArray()).getOrThrow()
+
+        val sbi = repo.createAccount("SBI Savings", AccountType.BANK, 1_000_000L, 0xFF1D4ED8, "account_balance").getOrThrow()
+        val cash = repo.createAccount("Cash", AccountType.CASH, 200_000L, 0xFF16A36A, "payments").getOrThrow()
+
+        val m1 = repo.saveMessMember(null, "Aarav", "9876510001", false, 300_000L, null).getOrThrow()
+        val m2 = repo.saveMessMember(null, "Vihaan", "9876510002", false, 250_000L, null).getOrThrow()
+        val monthKey = DateTimeUtils.todayIso().take(7)
+
+        // Mark Aarav PAID into SBI -> SBI becomes ₹13,000, regular transactions stay empty
+        repo.setMessMemberPaid(m1.memberId, monthKey, true, sbi.accountId, sendPaidSms = false).getOrThrow()
+        assertEquals(1_300_000L, repo.snapshot.value.accounts.first { it.accountId == sbi.accountId }.currentBalanceMinorUnits)
+        assertEquals(0, repo.snapshot.value.transactions.size)
+
+        // Mark Vihaan PAID into Cash -> Cash becomes ₹4,500
+        repo.setMessMemberPaid(m2.memberId, monthKey, true, cash.accountId, sendPaidSms = false).getOrThrow()
+        assertEquals(450_000L, repo.snapshot.value.accounts.first { it.accountId == cash.accountId }.currentBalanceMinorUnits)
+
+        // Unmark Aarav UNPAID -> SBI reverses back to ₹10,000
+        repo.setMessMemberPaid(m1.memberId, monthKey, false, sbi.accountId, sendPaidSms = false).getOrThrow()
+        assertEquals(1_000_000L, repo.snapshot.value.accounts.first { it.accountId == sbi.accountId }.currentBalanceMinorUnits)
+
+        // Delete Vihaan -> Cash reverses back to ₹2,000
+        repo.deleteMessMember(m2.memberId).getOrThrow()
+        assertEquals(200_000L, repo.snapshot.value.accounts.first { it.accountId == cash.accountId }.currentBalanceMinorUnits)
+
+        // Second group with paid member -> deleting group reverses SBI balance cleanly
+        val grp2 = repo.createCollectionGroup(
+            groupName = "Tuition Batch A",
+            groupType = "Tuition",
+            defaultMonthlyAmountMinorUnits = 150_000L,
+            receiveAccountId = sbi.accountId,
+            reminderStartDay = 1,
+            dueDayOfMonth = 5,
+            repeatIntervalDays = 0,
+            autoSmsEnabled = false,
+            reminderMessageTemplate = MessDefaultTemplates.REMINDER_TEMPLATE,
+            paidMessageTemplate = MessDefaultTemplates.PAID_TEMPLATE,
+            customFields = emptyList()
+        ).getOrThrow()
+        assertTrue(grp2.customFields.isEmpty())
+
+        val student = repo.saveMessMember(null, "Riya", "9876510003", false, 150_000L, null, groupId = grp2.groupId).getOrThrow()
+        repo.setMessMemberPaid(student.memberId, monthKey, true, sbi.accountId, sendPaidSms = false).getOrThrow()
+        assertEquals(1_150_000L, repo.snapshot.value.accounts.first { it.accountId == sbi.accountId }.currentBalanceMinorUnits)
+
+        repo.deleteCollectionGroup(grp2.groupId).getOrThrow()
+        assertEquals(1_000_000L, repo.snapshot.value.accounts.first { it.accountId == sbi.accountId }.currentBalanceMinorUnits)
     }
 }

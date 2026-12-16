@@ -29,6 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -169,5 +170,38 @@ class UseCasesAndRepositoryTest {
             asOfDate = LocalDate.of(2026, 3, 5)
         )
         assertEquals(3, secondRun.size)
+    }
+
+    @Test
+    fun `editing transaction allows turning refund or reversal flag back off`() = runTest {
+        val (finRepo, _) = createRepository()
+        finRepo.initializeSecurityState()
+        finRepo.registerAccount("Tester", "9876543211", "TestPass123".toCharArray()).getOrThrow()
+        val bank = finRepo.createAccount("HDFC", AccountType.BANK, 500_000L, 0xFF004C8F, "account_balance").getOrThrow()
+
+        val saved = finRepo.saveTransaction(
+            type = TransactionType.INCOME,
+            amountMinorUnits = 15_000L,
+            categoryId = "inc_other",
+            accountId = bank.accountId,
+            description = "Refund",
+            transactionDate = "2026-03-01",
+            paymentMethod = PaymentMethod.UPI,
+            isRefundOrReversal = true
+        ).getOrThrow()
+        assertTrue(saved.isRefundOrReversal)
+
+        val edited = finRepo.saveTransaction(
+            existingId = saved.transactionId,
+            type = TransactionType.INCOME,
+            amountMinorUnits = 15_000L,
+            categoryId = "inc_other",
+            accountId = bank.accountId,
+            description = "Refund cleared",
+            transactionDate = "2026-03-01",
+            paymentMethod = PaymentMethod.UPI,
+            isRefundOrReversal = false
+        ).getOrThrow()
+        assertFalse(edited.isRefundOrReversal)
     }
 }

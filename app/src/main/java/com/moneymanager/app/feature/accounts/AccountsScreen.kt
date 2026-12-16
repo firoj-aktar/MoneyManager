@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -57,6 +58,7 @@ import com.moneymanager.app.core.designsystem.BankLogoBadge
 import com.moneymanager.app.core.designsystem.CompactInteractiveDialog
 import com.moneymanager.app.core.designsystem.ConfirmDialog
 import com.moneymanager.app.core.designsystem.EmptyStateView
+import com.moneymanager.app.core.designsystem.GradientHeroCard
 import com.moneymanager.app.core.designsystem.PremiumCard
 import com.moneymanager.app.core.designsystem.QuickAddAmountDialog
 import com.moneymanager.app.core.designsystem.QuickTransferDialog
@@ -119,11 +121,13 @@ fun AccountsScreen(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .padding(padding),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                PremiumCard(containerColor = AppColors.DeepNavy) {
+                GradientHeroCard(
+                    gradientColors = listOf(Color(0xFF0B2545), Color(0xFF155E75), Color(0xFF0D9488))
+                ) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -149,7 +153,7 @@ fun AccountsScreen(
                             color = Color.White
                         )
                         Text(
-                            "${activeRows.size} active · ${deactivatedRows.size} deactivated · Separate eye toggle per bank & cash",
+                            "${activeRows.size} active Â· ${deactivatedRows.size} deactivated Â· Separate eye toggle per bank & cash",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFF9CB4CE)
                         )
@@ -302,7 +306,7 @@ fun AccountsScreen(
                             onResetAddedMoney(acc.accountId)
                         },
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        modifier = Modifier.height(36.dp),
+                        modifier = Modifier.heightIn(min = 36.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = AppColors.Warning)
                     ) { Text("Reset Added ${currency.symbol} to 0", style = MaterialTheme.typography.labelSmall) }
                 },
@@ -310,7 +314,7 @@ fun AccountsScreen(
                     TextButton(
                         onClick = { deleteTarget = null },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(36.dp)
+                        modifier = Modifier.heightIn(min = 36.dp)
                     ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
                 }
             ) {
@@ -331,7 +335,7 @@ fun AccountsScreen(
                                     deleteTarget = null
                                     onSetArchived(acc.accountId, true)
                                 },
-                                modifier = Modifier.weight(1f).height(34.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 34.dp),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                             ) { Text("Deactivate", style = MaterialTheme.typography.labelSmall) }
                         }
@@ -340,7 +344,7 @@ fun AccountsScreen(
                                 deleteTarget = null
                                 onViewAccountTransactions(acc.accountId)
                             },
-                            modifier = Modifier.weight(1f).height(34.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 34.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                         ) { Text("View History", style = MaterialTheme.typography.labelSmall) }
                     }
@@ -455,7 +459,7 @@ private fun AccountCardItem(
                         checked = acc.isActive,
                         onCheckedChange = { onToggleActive() },
                         colors = highVisibilitySwitchColors(AppColors.Income),
-                        modifier = Modifier.height(26.dp)
+                        modifier = Modifier.heightIn(min = 26.dp)
                     )
                     IconButton(onClick = onEdit, modifier = Modifier.size(30.dp)) {
                         Icon(Icons.Rounded.Edit, contentDescription = "Edit bank", modifier = Modifier.size(16.dp))
@@ -474,7 +478,7 @@ private fun AccountCardItem(
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(34.dp)
+                            .heightIn(min = 34.dp)
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
@@ -486,7 +490,7 @@ private fun AccountCardItem(
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(34.dp)
+                            .heightIn(min = 34.dp)
                     ) {
                         Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))

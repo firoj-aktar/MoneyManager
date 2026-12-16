@@ -466,6 +466,17 @@ data class MessSmsQueueEntry(
 )
 
 @Serializable
+data class PortableAccountProfile(
+    val userId: String,
+    val displayName: String,
+    val phoneHashBase64: String,
+    val registrySaltBase64: String,
+    val maskedPhone: String,
+    val biometricEnabled: Boolean = false,
+    val createdAt: String = ""
+)
+
+@Serializable
 data class BackupPayload(
     val metadata: BackupMetadata,
     val accounts: List<Account>,
@@ -477,7 +488,8 @@ data class BackupPayload(
     val messData: MessData = MessData(),
     val paymentReminders: List<PaymentReminder> = emptyList(),
     val transactionsByMonth: Map<String, List<Transaction>>,
-    val settings: AppSettings
+    val settings: AppSettings,
+    val accountProfile: PortableAccountProfile? = null
 )
 
 @Serializable

@@ -55,9 +55,11 @@ import com.moneymanager.app.core.common.MoneyFormatter
 import com.moneymanager.app.core.designsystem.AppColors
 import com.moneymanager.app.core.designsystem.AppTextField
 import com.moneymanager.app.core.designsystem.BankLogoBadge
+import com.moneymanager.app.core.designsystem.ColorfulBorderOptionChip
 import com.moneymanager.app.core.designsystem.ColorfulDayOfMonthPickerDialog
 import com.moneymanager.app.core.designsystem.CompactInteractiveDialog
-import com.moneymanager.app.core.designsystem.ResponsiveExpandableGrid
+import com.moneymanager.app.core.designsystem.DynamicWrapExpandableChips
+import com.moneymanager.app.core.designsystem.groupTypeAccentColor
 import com.moneymanager.app.core.designsystem.highVisibilitySwitchColors
 import com.moneymanager.app.core.device.ContactEntry
 import com.moneymanager.app.core.domain.GroupImportResult
@@ -143,7 +145,7 @@ fun AddEditMessMemberDialog(
                 },
                 enabled = name.isNotBlank() && phone.isNotBlank() && amountInput.isNotBlank(),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp),
+                modifier = Modifier.heightIn(min = 36.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
             ) { Text("Save Member", style = MaterialTheme.typography.labelMedium) }
         },
@@ -151,7 +153,7 @@ fun AddEditMessMemberDialog(
             TextButton(
                 onClick = onDismiss,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp)
+                modifier = Modifier.heightIn(min = 36.dp)
             ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
         }
     ) {
@@ -165,7 +167,7 @@ fun AddEditMessMemberDialog(
                 OutlinedButton(
                     onClick = onRequestSearchContacts,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.weight(1f).height(34.dp)
+                    modifier = Modifier.weight(1f).heightIn(min = 34.dp)
                 ) {
                     Icon(Icons.Rounded.PersonSearch, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
@@ -174,7 +176,7 @@ fun AddEditMessMemberDialog(
                 OutlinedButton(
                     onClick = onRequestSystemContactPicker,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.weight(1f).height(34.dp)
+                    modifier = Modifier.weight(1f).heightIn(min = 34.dp)
                 ) {
                     Icon(Icons.Rounded.Contacts, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(4.dp))
@@ -270,13 +272,7 @@ fun MessSettingsDialog(
 ) {
     var messName by remember { mutableStateOf(if (isCreateMode) "" else config.messName) }
     var groupType by remember { mutableStateOf(config.groupType.ifBlank { "School" }) }
-    var customFields by remember {
-        mutableStateOf(
-            if (isCreateMode && initialCustomFields.isEmpty()) MessDefaults.presetFieldsForType(groupType)
-            else initialCustomFields
-        )
-    }
-    var fieldsManuallyEdited by remember { mutableStateOf(!isCreateMode && initialCustomFields.isNotEmpty()) }
+    var customFields by remember { mutableStateOf(initialCustomFields) }
     var newFieldLabel by remember { mutableStateOf("") }
     var newFieldKey by remember { mutableStateOf("") }
     var keyManuallyEdited by remember { mutableStateOf(false) }
@@ -327,7 +323,7 @@ fun MessSettingsDialog(
                 },
                 enabled = canSubmit,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp),
+                modifier = Modifier.heightIn(min = 36.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = if (isCreateMode) AppColors.Income else AppColors.Teal)
             ) { Text(if (isCreateMode) "Create Group" else "Save Settings", style = MaterialTheme.typography.labelMedium) }
         },
@@ -335,7 +331,7 @@ fun MessSettingsDialog(
             TextButton(
                 onClick = onDismiss,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp)
+                modifier = Modifier.heightIn(min = 36.dp)
             ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
         }
     ) {
@@ -346,30 +342,18 @@ fun MessSettingsDialog(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text("Group Type", style = MaterialTheme.typography.labelMedium)
-            ResponsiveExpandableGrid(
+            DynamicWrapExpandableChips(
                 items = GROUP_TYPE_PRESETS,
-                minItemWidth = 88.dp,
-                initialRows = 2,
-                minColumns = 2,
-                maxColumns = 3,
-                horizontalSpacing = 6.dp,
-                verticalSpacing = 4.dp,
+                initialVisibleCount = GROUP_TYPE_PRESETS.size,
+                horizontalSpacing = 7.dp,
+                verticalSpacing = 7.dp,
                 accentColor = AppColors.Teal
             ) { preset ->
-                FilterChip(
+                ColorfulBorderOptionChip(
+                    label = preset,
                     selected = groupType.equals(preset, ignoreCase = true),
-                    onClick = {
-                        groupType = preset
-                        if (isCreateMode && !fieldsManuallyEdited) {
-                            customFields = MessDefaults.presetFieldsForType(preset)
-                        }
-                    },
-                    label = { Text(preset, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = AppColors.Teal,
-                        selectedLabelColor = Color.White
-                    )
+                    accent = groupTypeAccentColor(preset),
+                    onClick = { groupType = preset }
                 )
             }
             AppTextField(
@@ -401,7 +385,7 @@ fun MessSettingsDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             Text(
                                 "Dynamic Fields (Key & Label)",
                                 style = MaterialTheme.typography.labelLarge,
@@ -409,27 +393,16 @@ fun MessSettingsDialog(
                                 color = AppColors.Indigo
                             )
                             Text(
-                                "Auto-creates Member form fields & Demo Excel columns",
+                                "Manually create only the fields you need â€” auto-builds Member form & Demo Excel",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        }
-                        if (MessDefaults.presetFieldsForType(groupType).isNotEmpty()) {
-                            TextButton(
-                                onClick = {
-                                    customFields = MessDefaults.presetFieldsForType(groupType)
-                                    fieldsManuallyEdited = false
-                                    fieldError = null
-                                },
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                                modifier = Modifier.height(26.dp)
-                            ) { Text("Load Preset", style = MaterialTheme.typography.labelSmall) }
                         }
                     }
 
                     if (customFields.isEmpty()) {
                         Text(
-                            "No extra fields yet. Add fields below (e.g. Class, Roll No, Room No, Flat No).",
+                            "No dynamic fields added yet. Add any custom fields you need below (e.g. Roll No, Room No, Flat No).",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -452,7 +425,7 @@ fun MessSettingsDialog(
                                             fontWeight = FontWeight.SemiBold
                                         )
                                         Text(
-                                            text = "key: ${field.key}" + if (field.required) " · Required" else " · Optional",
+                                            text = "key: ${field.key}" + if (field.required) " Â· Required" else " Â· Optional",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -460,7 +433,6 @@ fun MessSettingsDialog(
                                     IconButton(
                                         onClick = {
                                             customFields = customFields.toMutableList().apply { removeAt(idx) }
-                                            fieldsManuallyEdited = true
                                         },
                                         modifier = Modifier.size(28.dp)
                                     ) {
@@ -538,7 +510,6 @@ fun MessSettingsDialog(
                                             label = cleanLabel,
                                             required = newFieldRequired
                                         )
-                                        fieldsManuallyEdited = true
                                         newFieldLabel = ""
                                         newFieldKey = ""
                                         keyManuallyEdited = false
@@ -548,7 +519,7 @@ fun MessSettingsDialog(
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                            modifier = Modifier.height(32.dp),
+                            modifier = Modifier.heightIn(min = 32.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = AppColors.Indigo)
                         ) {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(14.dp))
@@ -585,26 +556,35 @@ fun MessSettingsDialog(
 
             if (activeAccounts.isNotEmpty()) {
                 Text("Default Collection Bank / Cash (Optional)", style = MaterialTheme.typography.labelMedium)
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(
-                        selected = receiveAccountId == null,
-                        onClick = { receiveAccountId = null },
-                        label = { Text("None") }
-                    )
-                    activeAccounts.forEach { acc ->
-                        FilterChip(
+                DynamicWrapExpandableChips(
+                    items = listOf<Account?>(null) + activeAccounts,
+                    initialVisibleCount = activeAccounts.size + 1,
+                    horizontalSpacing = 7.dp,
+                    verticalSpacing = 7.dp,
+                    accentColor = AppColors.Teal
+                ) { acc ->
+                    if (acc == null) {
+                        ColorfulBorderOptionChip(
+                            label = "None",
+                            selected = receiveAccountId == null,
+                            accent = Color(0xFF64748B),
+                            onClick = { receiveAccountId = null }
+                        )
+                    } else {
+                        ColorfulBorderOptionChip(
+                            label = acc.accountName,
                             selected = receiveAccountId == acc.accountId,
+                            accent = Color(acc.accountColor),
                             onClick = { receiveAccountId = acc.accountId },
-                            leadingIcon = {
+                            leadingContent = {
                                 BankLogoBadge(acc.bankCode, acc.accountName, acc.accountType, acc.accountColor, acc.accountIcon, size = 18.dp)
-                            },
-                            label = { Text(acc.accountName, maxLines = 1) }
+                            }
                         )
                     }
                 }
             }
 
-            // Monthly reminder day & due day (calendar day grid pickers — zero typing!)
+            // Monthly reminder day & due day (calendar day grid pickers â€” zero typing!)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(
                     onClick = { showStartDayPicker = true },
@@ -696,7 +676,7 @@ fun MessSettingsDialog(
                 TextButton(
                     onClick = { reminderTemplate = MessDefaultTemplates.REMINDER_TEMPLATE },
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                    modifier = Modifier.height(26.dp)
+                    modifier = Modifier.heightIn(min = 26.dp)
                 ) { Text("Reset Default", style = MaterialTheme.typography.labelSmall) }
             }
             AppTextField(
@@ -711,7 +691,7 @@ fun MessSettingsDialog(
                 TextButton(
                     onClick = { paidTemplate = MessDefaultTemplates.PAID_TEMPLATE },
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                    modifier = Modifier.height(26.dp)
+                    modifier = Modifier.heightIn(min = 26.dp)
                 ) { Text("Reset Default", style = MaterialTheme.typography.labelSmall) }
             }
             AppTextField(
@@ -724,7 +704,7 @@ fun MessSettingsDialog(
                 OutlinedButton(
                     onClick = onDeleteGroup,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    modifier = Modifier.fillMaxWidth().height(34.dp)
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 34.dp)
                 ) {
                     Icon(Icons.Rounded.Delete, contentDescription = null, tint = AppColors.Expense, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(6.dp))
@@ -783,14 +763,14 @@ fun ConfirmMarkPaidDialog(
     }
 
     CompactInteractiveDialog(
-        title = "Confirm Payment · ${row.member.name}",
+        title = "Confirm Payment Â· ${row.member.name}",
         onDismiss = onDismiss,
         headerGradientColors = listOf(Color(0xFF0A5C38), AppColors.Income),
         confirmButton = {
             Button(
                 onClick = { onConfirm(selectedAccountId, sendSms, smsText) },
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp),
+                modifier = Modifier.heightIn(min = 36.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.Income)
             ) {
                 Text(if (sendSms) "Mark Paid & Send SMS" else "Mark Paid", style = MaterialTheme.typography.labelMedium)
@@ -800,7 +780,7 @@ fun ConfirmMarkPaidDialog(
             TextButton(
                 onClick = onDismiss,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp)
+                modifier = Modifier.heightIn(min = 36.dp)
             ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
         }
     ) {
@@ -887,7 +867,7 @@ fun BulkSmsConfirmDialog(
                 onClick = { onConfirmSend(template) },
                 enabled = unpaidRows.isNotEmpty() && template.isNotBlank(),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp),
+                modifier = Modifier.heightIn(min = 36.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
             ) {
                 Icon(Icons.Rounded.Sms, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -899,7 +879,7 @@ fun BulkSmsConfirmDialog(
             TextButton(
                 onClick = onDismiss,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp)
+                modifier = Modifier.heightIn(min = 36.dp)
             ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
         }
     ) {
@@ -972,7 +952,7 @@ fun SingleMemberSmsDialog(
     }
 
     CompactInteractiveDialog(
-        title = if (isPaidThankYou) "Paid Thank-You SMS · ${row.member.name}" else "Reminder SMS · ${row.member.name}",
+        title = if (isPaidThankYou) "Paid Thank-You SMS Â· ${row.member.name}" else "Reminder SMS Â· ${row.member.name}",
         onDismiss = onDismiss,
         headerGradientColors = if (isPaidThankYou) listOf(Color(0xFF0A5C38), AppColors.Income) else AppColors.HeaderGradient,
         confirmButton = {
@@ -980,7 +960,7 @@ fun SingleMemberSmsDialog(
                 onClick = { onSend(message) },
                 enabled = message.isNotBlank(),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp),
+                modifier = Modifier.heightIn(min = 36.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = if (isPaidThankYou) AppColors.Income else AppColors.Teal)
             ) { Text("Send SMS Now", style = MaterialTheme.typography.labelMedium) }
         },
@@ -988,7 +968,7 @@ fun SingleMemberSmsDialog(
             TextButton(
                 onClick = onDismiss,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp)
+                modifier = Modifier.heightIn(min = 36.dp)
             ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
         }
     ) {
@@ -1024,7 +1004,7 @@ fun GroupImportMembersDialog(
     }
 
     CompactInteractiveDialog(
-        title = "Import Excel / CSV · $groupName",
+        title = "Import Excel / CSV Â· $groupName",
         onDismiss = onDismiss,
         headerGradientColors = listOf(AppColors.DeepNavy, AppColors.Teal),
         confirmButton = {
@@ -1033,7 +1013,7 @@ fun GroupImportMembersDialog(
                     onClick = onConfirmImport,
                     enabled = !isImporting,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                    modifier = Modifier.height(36.dp),
+                    modifier = Modifier.heightIn(min = 36.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = AppColors.Income)
                 ) {
                     Text(
@@ -1046,7 +1026,7 @@ fun GroupImportMembersDialog(
                     onClick = onPickUploadFile,
                     enabled = !isImporting,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                    modifier = Modifier.height(36.dp),
+                    modifier = Modifier.heightIn(min = 36.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
                 ) {
                     Text(if (isImporting) "Reading..." else "Upload File", style = MaterialTheme.typography.labelMedium)
@@ -1057,7 +1037,7 @@ fun GroupImportMembersDialog(
             TextButton(
                 onClick = onDismiss,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp)
+                modifier = Modifier.heightIn(min = 36.dp)
             ) { Text("Close", style = MaterialTheme.typography.labelMedium) }
         }
     ) {
@@ -1068,7 +1048,7 @@ fun GroupImportMembersDialog(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                "Add multiple students / members at once using Excel (.xlsx) or CSV (.csv). Supports English, বাংলা & हिन्दी names.",
+                "Add multiple students / members at once using Excel (.xlsx) or CSV (.csv). Supports English, à¦¬à¦¾à¦‚à¦²à¦¾ & à¤¹à¤¿à¤¨à¥à¤¦à¥€ names.",
                 style = MaterialTheme.typography.bodySmall
             )
 
@@ -1112,7 +1092,7 @@ fun GroupImportMembersDialog(
                     onClick = onDownloadDemoXlsx,
                     enabled = !isImporting,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    modifier = Modifier.weight(1f).height(34.dp)
+                    modifier = Modifier.weight(1f).heightIn(min = 34.dp)
                 ) {
                     Text("Demo Excel (.xlsx)", style = MaterialTheme.typography.labelSmall, maxLines = 1)
                 }
@@ -1120,7 +1100,7 @@ fun GroupImportMembersDialog(
                     onClick = onDownloadDemoCsv,
                     enabled = !isImporting,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    modifier = Modifier.weight(1f).height(34.dp)
+                    modifier = Modifier.weight(1f).heightIn(min = 34.dp)
                 ) {
                     Text("Demo CSV (.csv)", style = MaterialTheme.typography.labelSmall, maxLines = 1)
                 }
@@ -1134,21 +1114,21 @@ fun GroupImportMembersDialog(
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            "Ready to Import: ${preview.validMembers.size}   ·   Duplicates Skipped: ${preview.duplicateCount}   ·   Errors: ${preview.errors.size}",
+                            "Ready to Import: ${preview.validMembers.size}   Â·   Duplicates Skipped: ${preview.duplicateCount}   Â·   Errors: ${preview.errors.size}",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = if (preview.validMembers.isNotEmpty()) AppColors.Income else AppColors.Expense
                         )
                         preview.validMembers.take(8).forEach { m ->
                             val dynText = if (m.customFieldValues.isNotEmpty()) {
-                                " · " + m.customFieldValues.entries.joinToString(", ") { (k, v) ->
+                                " Â· " + m.customFieldValues.entries.joinToString(", ") { (k, v) ->
                                     val lbl = customFields.find { it.key == k }?.label ?: k
                                     "$lbl: $v"
                                 }
                             } else ""
-                            val noteText = m.note?.let { " · $it" }.orEmpty()
+                            val noteText = m.note?.let { " Â· $it" }.orEmpty()
                             Text(
-                                "• ${m.name} (${m.phoneNumber}) — ${MoneyFormatter.format(m.amountMinorUnits, currency)}$dynText$noteText",
+                                "â€¢ ${m.name} (${m.phoneNumber}) â€” ${MoneyFormatter.format(m.amountMinorUnits, currency)}$dynText$noteText",
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }
@@ -1182,7 +1162,7 @@ fun GroupImportMembersDialog(
                     onClick = onPickUploadFile,
                     enabled = !isImporting,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.fillMaxWidth().height(34.dp)
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 34.dp)
                 ) {
                     Text("Choose Different File", style = MaterialTheme.typography.labelSmall)
                 }

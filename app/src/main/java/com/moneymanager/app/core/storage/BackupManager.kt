@@ -4,6 +4,7 @@ import com.moneymanager.app.core.common.AppDispatchers
 import com.moneymanager.app.core.common.DateTimeUtils
 import com.moneymanager.app.core.model.BackupMetadata
 import com.moneymanager.app.core.model.BackupPayload
+import com.moneymanager.app.core.model.PortableAccountProfile
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -71,7 +72,8 @@ class BackupManager @Inject constructor(
     suspend fun createEncryptedBackupJson(
         password: CharArray,
         appVersion: String = "1.0.0",
-        kdfIterations: Int = DEFAULT_KDF_ITERATIONS
+        kdfIterations: Int = DEFAULT_KDF_ITERATIONS,
+        accountProfile: PortableAccountProfile? = null
     ): Pair<String, BackupMetadata> = withContext(dispatchers.io) {
         val passwordError = validateBackupPassword(password)
         require(passwordError == null) { passwordError ?: "Invalid backup password." }
@@ -115,7 +117,8 @@ class BackupManager @Inject constructor(
             messData = messData,
             paymentReminders = paymentReminders,
             transactionsByMonth = txByMonth,
-            settings = settings
+            settings = settings,
+            accountProfile = accountProfile
         )
 
         val plaintextBytes = json.encodeToString(BackupPayload.serializer(), payload)

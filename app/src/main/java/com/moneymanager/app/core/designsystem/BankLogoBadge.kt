@@ -192,8 +192,16 @@ fun accountTypeAccentColor(type: AccountType): Color = when (type) {
     AccountType.CREDIT_CARD -> Color(0xFF7C3AED) // Vivid Royal Purple
     AccountType.CASH -> AppColors.Income         // Emerald
     AccountType.WALLET -> Color(0xFFEA580C)      // Vibrant Orange
-    AccountType.FIXED_DEPOSIT, AccountType.RECURRING_DEPOSIT -> AppColors.Amber
-    else -> AppColors.Teal                       // Teal for Bank / Savings / Salary / Business / etc.
+    AccountType.SALARY -> Color(0xFF0284C7)      // Sky Blue
+    AccountType.BUSINESS -> Color(0xFFD97706)    // Warm Amber
+    AccountType.JOINT -> Color(0xFF4F46E5)       // Indigo
+    AccountType.CURRENT -> Color(0xFF334155)     // Slate
+    AccountType.FIXED_DEPOSIT -> Color(0xFF059669)
+    AccountType.RECURRING_DEPOSIT -> Color(0xFF0891B2)
+    AccountType.NRE_NRO -> Color(0xFF2563EB)
+    AccountType.BANK -> Color(0xFF1D4ED8)
+    AccountType.OTHER -> Color(0xFF64748B)
+    AccountType.SAVINGS -> AppColors.Teal
 }
 
 /**
@@ -251,7 +259,7 @@ fun AccountTypeHighlightBadge(
             }
             Text(
                 text = label,
-                fontSize = 9.5.sp,
+                fontSize = 10.5.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = if (isCard) Color.White else accent,
                 maxLines = 1

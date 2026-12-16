@@ -7,6 +7,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -84,6 +86,7 @@ data class BankAccountFormInput(
  * - Purpose selector (Salary, Savings, Current, Business, Joint, FD, RD, NRE/NRO, Credit Card, Wallet, Other).
  * - Cash mode shows selectable money-style logos.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AddEditBankOrCashDialog(
     existing: Account?,
@@ -201,7 +204,7 @@ fun AddEditBankOrCashDialog(
                 },
                 enabled = name.isNotBlank() && duplicateError == null,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp),
+                modifier = Modifier.heightIn(min = 36.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (type == AccountType.CREDIT_CARD && !isCashMode) Color(0xFF7C3AED) else AppColors.Teal
                 )
@@ -213,7 +216,7 @@ fun AddEditBankOrCashDialog(
             TextButton(
                 onClick = onDismiss,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp)
+                modifier = Modifier.heightIn(min = 36.dp)
             ) {
                 Text("Cancel", style = MaterialTheme.typography.labelMedium)
             }
@@ -233,12 +236,12 @@ fun AddEditBankOrCashDialog(
                     color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
+                    FlowRow(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 4.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         InteractiveRadioOption(
                             label = "Bank / Online",
@@ -251,8 +254,7 @@ fun AddEditBankOrCashDialog(
                                     selectedBankCode = null
                                     name = ""
                                 }
-                            },
-                            modifier = Modifier.weight(1f)
+                            }
                         )
                         InteractiveRadioOption(
                             label = "Cash",
@@ -268,8 +270,7 @@ fun AddEditBankOrCashDialog(
                                 if (name.isBlank() || IndianBankCatalog.byCode(selectedBankCode) != null) {
                                     name = "Cash in Hand"
                                 }
-                            },
-                            modifier = Modifier.weight(1f)
+                            }
                         )
                     }
                 }
@@ -345,7 +346,7 @@ fun AddEditBankOrCashDialog(
                         if (suggestions.isEmpty()) {
                             item {
                                 Text(
-                                    "Bank not found — tick 'Custom bank name' below to add it manually.",
+                                    "Bank not found â€” tick 'Custom bank name' below to add it manually.",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(8.dp)
@@ -501,20 +502,19 @@ fun AddEditBankOrCashDialog(
             } else {
                 // Account purpose / sub-type chips in responsive phone-width grid (2 initial rows + Show More)
                 Text("Bank Account Type", style = MaterialTheme.typography.labelMedium)
-                ResponsiveExpandableGrid(
+                DynamicWrapExpandableChips(
                     items = IndianBankCatalog.bankPurposeTypes,
-                    minItemWidth = 104.dp,
-                    initialRows = 2,
-                    minColumns = 2,
-                    maxColumns = 3,
-                    horizontalSpacing = 6.dp,
-                    verticalSpacing = 4.dp,
+                    initialVisibleCount = 6,
+                    horizontalSpacing = 7.dp,
+                    verticalSpacing = 7.dp,
                     accentColor = AppColors.Teal
                 ) { purpose ->
                     val isCard = purpose == AccountType.CREDIT_CARD
-                    val chipColor = if (isCard) Color(0xFF7C3AED) else MaterialTheme.colorScheme.primary
-                    FilterChip(
+                    val chipColor = accountTypeAccentColor(purpose)
+                    ColorfulBorderOptionChip(
+                        label = purpose.label,
                         selected = type == purpose,
+                        accent = chipColor,
                         onClick = {
                             val prevWasCard = type == AccountType.CREDIT_CARD
                             type = purpose
@@ -526,18 +526,12 @@ fun AddEditBankOrCashDialog(
                                 val catalog = IndianBankCatalog.byCode(selectedBankCode)
                                 if (catalog != null) name = catalog.name
                             }
-                        },
-                        label = { Text(purpose.label, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = chipColor,
-                            selectedLabelColor = Color.White
-                        )
+                        }
                     )
                 }
             }
 
-            // Logo accent color picker — ONLY shown when adding custom bank name or Cash (disabled for existing bank!)
+            // Logo accent color picker â€” ONLY shown when adding custom bank name or Cash (disabled for existing bank!)
             if (useCustomBankName || isCashMode) {
                 Text("Logo Color", style = MaterialTheme.typography.labelMedium)
                 Row(
@@ -678,7 +672,7 @@ fun QuickAddAmountDialog(
     val nowLabel = remember { DateTimeUtils.formatDateTime(DateTimeUtils.nowUtcIso()) }
 
     CompactInteractiveDialog(
-        title = "Add Money · ${account.accountName}",
+        title = "Add Money Â· ${account.accountName}",
         onDismiss = onDismiss,
         leadingContent = {
             BankLogoBadge(
@@ -696,7 +690,7 @@ fun QuickAddAmountDialog(
                 onClick = { onConfirm(amount, note) },
                 enabled = amount.isNotBlank(),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp),
+                modifier = Modifier.heightIn(min = 36.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.Income)
             ) { Text("Add Now", style = MaterialTheme.typography.labelMedium) }
         },
@@ -704,7 +698,7 @@ fun QuickAddAmountDialog(
             TextButton(
                 onClick = onDismiss,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp)
+                modifier = Modifier.heightIn(min = 36.dp)
             ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
         }
     ) {
@@ -734,7 +728,7 @@ fun QuickAddAmountDialog(
 }
 
 /**
- * Compact interactive transfer modal supporting Bank → Bank, Online → Cash, and Cash → Online.
+ * Compact interactive transfer modal supporting Bank â†’ Bank, Online â†’ Cash, and Cash â†’ Online.
  */
 @Composable
 fun QuickTransferDialog(
@@ -758,9 +752,9 @@ fun QuickTransferDialog(
     val srcAcc = active.find { it.accountId == sourceId }
     val dstAcc = active.find { it.accountId == destId }
     val modeLabel = when {
-        srcAcc?.accountType == AccountType.CASH && dstAcc != null && dstAcc.accountType != AccountType.CASH -> "Cash → Online"
-        srcAcc != null && srcAcc.accountType != AccountType.CASH && dstAcc?.accountType == AccountType.CASH -> "Online → Cash"
-        else -> "Bank → Bank"
+        srcAcc?.accountType == AccountType.CASH && dstAcc != null && dstAcc.accountType != AccountType.CASH -> "Cash â†’ Online"
+        srcAcc != null && srcAcc.accountType != AccountType.CASH && dstAcc?.accountType == AccountType.CASH -> "Online â†’ Cash"
+        else -> "Bank â†’ Bank"
     }
 
     CompactInteractiveDialog(
@@ -774,7 +768,7 @@ fun QuickTransferDialog(
                 onClick = { onTransfer(sourceId, destId, amount, note) },
                 enabled = active.size >= 2 && sourceId.isNotBlank() && destId.isNotBlank() && sourceId != destId && amount.isNotBlank(),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp),
+                modifier = Modifier.heightIn(min = 36.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
             ) { Text("Transfer", style = MaterialTheme.typography.labelMedium) }
         },
@@ -782,7 +776,7 @@ fun QuickTransferDialog(
             TextButton(
                 onClick = onDismiss,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp)
+                modifier = Modifier.heightIn(min = 36.dp)
             ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
         }
     ) {
@@ -797,71 +791,67 @@ fun QuickTransferDialog(
                     color = AppColors.Warning
                 )
             } else {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    val firstCash = active.firstOrNull { it.accountType == AccountType.CASH }
-                    val firstOnline = active.firstOrNull { it.accountType != AccountType.CASH }
-                    val onlineAccounts = active.filter { it.accountType != AccountType.CASH }
-                    if (firstOnline != null && firstCash != null) {
-                        FilterChip(
-                            selected = modeLabel == "Online → Cash",
-                            onClick = { sourceId = firstOnline.accountId; destId = firstCash.accountId },
-                            label = { Text("Online → Cash", style = MaterialTheme.typography.labelSmall) }
-                        )
-                        FilterChip(
-                            selected = modeLabel == "Cash → Online",
-                            onClick = { sourceId = firstCash.accountId; destId = firstOnline.accountId },
-                            label = { Text("Cash → Online", style = MaterialTheme.typography.labelSmall) }
-                        )
-                    }
-                    if (onlineAccounts.size >= 2) {
-                        FilterChip(
-                            selected = modeLabel == "Bank → Bank",
-                            onClick = { sourceId = onlineAccounts[0].accountId; destId = onlineAccounts[1].accountId },
-                            label = { Text("Bank → Bank", style = MaterialTheme.typography.labelSmall) }
-                        )
-                    }
+                DynamicWrapExpandableChips(
+                    items = buildList {
+                        val firstCash = active.firstOrNull { it.accountType == AccountType.CASH }
+                        val firstOnline = active.firstOrNull { it.accountType != AccountType.CASH }
+                        val onlineAccounts = active.filter { it.accountType != AccountType.CASH }
+                        if (firstOnline != null && firstCash != null) {
+                            add(Triple("Online â†’ Cash", firstOnline.accountId to firstCash.accountId, Color(0xFFD97706)))
+                            add(Triple("Cash â†’ Online", firstCash.accountId to firstOnline.accountId, AppColors.Income))
+                        }
+                        if (onlineAccounts.size >= 2) {
+                            add(Triple("Bank â†’ Bank", onlineAccounts[0].accountId to onlineAccounts[1].accountId, Color(0xFF4F46E5)))
+                        }
+                    },
+                    horizontalSpacing = 7.dp,
+                    verticalSpacing = 7.dp
+                ) { (label, ids, chipColor) ->
+                    ColorfulBorderOptionChip(
+                        label = label,
+                        selected = modeLabel == label,
+                        accent = chipColor,
+                        onClick = { sourceId = ids.first; destId = ids.second }
+                    )
                 }
 
                 Text("From", style = MaterialTheme.typography.labelMedium)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    active.forEach { acc ->
-                        FilterChip(
-                            selected = sourceId == acc.accountId,
-                            onClick = {
-                                sourceId = acc.accountId
-                                if (destId == acc.accountId) {
-                                    destId = active.firstOrNull { it.accountId != acc.accountId }?.accountId.orEmpty()
-                                }
-                            },
-                            leadingIcon = {
-                                BankLogoBadge(acc.bankCode, acc.accountName, acc.accountType, acc.accountColor, acc.accountIcon, size = 18.dp)
-                            },
-                            label = { Text(acc.accountName, style = MaterialTheme.typography.labelSmall) }
-                        )
-                    }
+                DynamicWrapExpandableChips(
+                    items = active,
+                    horizontalSpacing = 7.dp,
+                    verticalSpacing = 7.dp
+                ) { acc ->
+                    ColorfulBorderOptionChip(
+                        label = acc.accountName,
+                        selected = sourceId == acc.accountId,
+                        accent = Color(acc.accountColor),
+                        onClick = {
+                            sourceId = acc.accountId
+                            if (destId == acc.accountId) {
+                                destId = active.firstOrNull { it.accountId != acc.accountId }?.accountId.orEmpty()
+                            }
+                        },
+                        leadingContent = {
+                            BankLogoBadge(acc.bankCode, acc.accountName, acc.accountType, acc.accountColor, acc.accountIcon, size = 18.dp)
+                        }
+                    )
                 }
 
                 Text("To", style = MaterialTheme.typography.labelMedium)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    active.filter { it.accountId != sourceId }.forEach { acc ->
-                        FilterChip(
-                            selected = destId == acc.accountId,
-                            onClick = { destId = acc.accountId },
-                            leadingIcon = {
-                                BankLogoBadge(acc.bankCode, acc.accountName, acc.accountType, acc.accountColor, acc.accountIcon, size = 18.dp)
-                            },
-                            label = { Text(acc.accountName, style = MaterialTheme.typography.labelSmall) }
-                        )
-                    }
+                DynamicWrapExpandableChips(
+                    items = active.filter { it.accountId != sourceId },
+                    horizontalSpacing = 7.dp,
+                    verticalSpacing = 7.dp
+                ) { acc ->
+                    ColorfulBorderOptionChip(
+                        label = acc.accountName,
+                        selected = destId == acc.accountId,
+                        accent = Color(acc.accountColor),
+                        onClick = { destId = acc.accountId },
+                        leadingContent = {
+                            BankLogoBadge(acc.bankCode, acc.accountName, acc.accountType, acc.accountColor, acc.accountIcon, size = 18.dp)
+                        }
+                    )
                 }
 
                 AppTextField(
@@ -880,7 +870,7 @@ fun QuickTransferDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
-                    "$modeLabel · $nowLabel",
+                    "$modeLabel Â· $nowLabel",
                     style = MaterialTheme.typography.labelSmall,
                     color = AppColors.Teal
                 )

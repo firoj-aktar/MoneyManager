@@ -1,16 +1,21 @@
 package com.moneymanager.app.feature.security
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,10 +27,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -41,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +69,7 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.moneymanager.app.core.designsystem.AppColors
 import com.moneymanager.app.core.designsystem.AppTextField
+import com.moneymanager.app.core.device.SafBackupFolderHelper
 import com.moneymanager.app.core.model.ThemeMode
 
 /**
@@ -82,11 +91,25 @@ fun AuthPortalScreen(
     onSignIn: () -> Unit,
     onRegister: () -> Unit,
     onBiometricSuccess: () -> Unit,
+    onLinkBackupFolder: (Uri) -> Unit = {},
+    onPickBackupFile: (Uri) -> Unit = {},
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     onCycleTheme: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var showPassword by remember { mutableStateOf(false) }
+
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) onLinkBackupFolder(uri)
+    }
+
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) onPickBackupFile(uri)
+    }
 
     val canBiometric = remember(context, state.biometricQuickUnlockAvailable) {
         if (!state.biometricQuickUnlockAvailable) return@remember false
@@ -194,7 +217,7 @@ fun AuthPortalScreen(
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "Private Offline Accounts · Isolated AES-256-GCM Vaults",
+            text = "Private Offline Accounts Â· Isolated AES-256-GCM Vaults",
             style = MaterialTheme.typography.bodySmall,
             color = Color(0xFFCBD8E8),
             textAlign = TextAlign.Center
@@ -244,7 +267,7 @@ fun AuthPortalScreen(
                         onValueChange = onPhoneChange,
                         label = { Text("Mobile Number") },
                         placeholder = { Text("e.g. 9876543210") },
-                        supportingText = { Text("10–15 digits · stored only as salted SHA-256 hash") },
+                        supportingText = { Text("10â€“15 digits Â· stored only as salted SHA-256 hash") },
                         leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         singleLine = true,
@@ -256,7 +279,10 @@ fun AuthPortalScreen(
                         value = state.passwordInput,
                         onValueChange = onPasswordChange,
                         label = { Text(if (state.selectedTab == 0) "Password / Passcode" else "Create Password / Passcode") },
-                        placeholder = { Text("Minimum 6 characters") },
+                        placeholder = { Text(if (state.selectedTab == 0) "Enter your password" else "8+ chars for instant auto-backup") },
+                        supportingText = if (state.selectedTab == 1) {
+                            { Text("Use 8+ characters to automatically create & update encrypted backup in Downloads/MoneyManagerBackups.") }
+                        } else null,
                         leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
                         trailingIcon = {
                             IconButton(onClick = { showPassword = !showPassword }) {
@@ -304,18 +330,70 @@ fun AuthPortalScreen(
                         }
                     }
 
+                    if (state.selectedTab == 1 && state.discoveredBackupCount > 0) {
+                        Surface(
+                            color = AppColors.Indigo.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    "${state.discoveredBackupCount} previous backup(s) found! Use Sign In with your old number & password to restore automatically instead of creating a new account.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = AppColors.Indigo,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = { onSelectTab(0) },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text("Sign In", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+
+                    if (!state.statusMessage.isNullOrBlank()) {
+                        Surface(
+                            color = AppColors.Income.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = state.statusMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AppColors.Income,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+
                     if (!state.errorMessage.isNullOrBlank()) {
                         Surface(
                             color = MaterialTheme.colorScheme.errorContainer,
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = state.errorMessage,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(10.dp)
-                            )
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = state.errorMessage,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                                if (state.duplicatePhoneDetected) {
+                                    TextButton(
+                                        onClick = { onSelectTab(0) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                        modifier = Modifier.heightIn(min = 30.dp)
+                                    ) {
+                                        Text("Switch to Sign In â†’", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -352,6 +430,65 @@ fun AuthPortalScreen(
                             Icon(Icons.Rounded.Fingerprint, contentDescription = null, tint = AppColors.Teal)
                             Spacer(Modifier.width(8.dp))
                             Text("Unlock with Biometrics")
+                        }
+                    }
+
+                    // Reinstalled app recovery card (1-tap folder grant required by Android 10+ Scoped Storage)
+                    Surface(
+                        color = AppColors.Teal.copy(alpha = 0.08f),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = when {
+                                    state.restoreFolderName != null ->
+                                        "Backup folder linked: ${state.restoreFolderName} (${state.discoveredBackupCount} file(s))"
+                                    state.discoveredBackupCount > 0 ->
+                                        "Auto-found ${state.discoveredBackupCount} backup(s) in Downloads/MoneyManagerBackups!"
+                                    else ->
+                                        "Reinstalled app? Restore Account & Old Data"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = AppColors.Teal
+                            )
+                            Text(
+                                text = if (state.discoveredBackupCount > 0) {
+                                    "Sign In automatically loads your matching backup file â€” or pick a file / folder manually below."
+                                } else {
+                                    "Sign In checks Downloads/MoneyManagerBackups automatically first. If not found, pick your local backup file or link the folder below."
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { folderPickerLauncher.launch(SafBackupFolderHelper.buildInitialDownloadsHintUri()) },
+                                    enabled = !state.isBusy,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 34.dp)
+                                ) {
+                                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(if (state.restoreFolderName != null) "Change Folder" else "Link Folder", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = { filePickerLauncher.launch(arrayOf("application/octet-stream", "*/*")) },
+                                    enabled = !state.isBusy,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 34.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Pick .mmbak", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                }
+                            }
                         }
                     }
                 }

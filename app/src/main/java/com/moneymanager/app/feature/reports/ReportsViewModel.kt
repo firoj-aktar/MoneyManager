@@ -112,14 +112,17 @@ class ReportsViewModel @Inject constructor(
         val accountRows = FinancialCalculator.calculateAccountReport(
             snapshot.accounts,
             snapshot.transactions,
-            snapshot.friendLoans
+            snapshot.friendLoans,
+            snapshot.messData.payments
         )
         val paymentRows = FinancialCalculator.calculatePaymentMethodReport(monthTx)
 
+        val safeStart = if (custom.endDate.isBefore(custom.startDate)) custom.endDate else custom.startDate
+        val safeEnd = if (custom.endDate.isBefore(custom.startDate)) custom.startDate else custom.endDate
         val customTx = FinancialCalculator.filterByDateRange(
             snapshot.transactions,
-            custom.startDate,
-            custom.endDate
+            safeStart,
+            safeEnd
         ).filter { tx ->
             (custom.type == null || tx.transactionType == custom.type) &&
                 (custom.categoryId == null || tx.categoryId == custom.categoryId) &&
@@ -127,8 +130,8 @@ class ReportsViewModel @Inject constructor(
         }
         val customSum = FinancialCalculator.calculatePeriodSummary(
             customTx,
-            custom.startDate,
-            custom.endDate,
+            safeStart,
+            safeEnd,
             includePreviousComparison = false
         )
 

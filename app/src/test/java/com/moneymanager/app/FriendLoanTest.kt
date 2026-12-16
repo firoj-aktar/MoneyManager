@@ -208,4 +208,67 @@ class FriendLoanTest {
         finRepo.logout()
         assertEquals(0, storageRepo.getSmsSchedules().size)
     }
+
+    @Test
+    fun `optional phone number and pending delete protection work end to end`() = runTest {
+        val sms = FakeSmsSender()
+        val (finRepo, storageRepo) = createEnv(sms)
+        finRepo.initializeSecurityState()
+        finRepo.registerAccount("Owner", "9876543277", "pass123".toCharArray()).getOrThrow()
+
+        val bank = finRepo.createAccount("ICICI", AccountType.BANK, 500_000L, 0xFFF37021, "account_balance").getOrThrow()
+        val today = LocalDate.now().toString()
+
+        // Create lent entry WITHOUT phone number -> succeeds, autoSmsEnabled forced false, no SMS sent
+        val loan = finRepo.createFriendLoan(
+            loanType = FriendLoanType.LENT,
+            friendName = "Kiran",
+            rawPhoneNumber = "",
+            isFromContacts = false,
+            amountMinorUnits = 100_000L,
+            accountId = bank.accountId,
+            loanDate = today,
+            notes = "No phone yet",
+            autoSmsEnabled = true,
+            reminderAfterDays = 5,
+            customSmsMessage = null,
+            sendSmsNow = true
+        ).getOrThrow()
+        assertEquals("", loan.phoneNumber)
+        assertFalse(loan.autoSmsEnabled)
+        assertEquals(0, sms.sentMessages.size)
+        assertEquals(0, storageRepo.getSmsSchedules().size)
+
+        // Delete while PENDING -> must fail!
+        val delPending = finRepo.deleteFriendLoan(loan.loanId)
+        assertTrue(delPending.isFailure)
+        assertTrue(delPending.exceptionOrNull()?.message.orEmpty().contains("settle", ignoreCase = true))
+
+        // Partial payment (still pending) -> delete still blocked!
+        finRepo.addFriendLoanPayment(loan.loanId, 40_000L, bank.accountId, today, "Part").getOrThrow()
+        assertTrue(finRepo.deleteFriendLoan(loan.loanId).isFailure)
+
+        // Update later to add phone number & enable SMS
+        val updated = finRepo.updateFriendLoan(
+            loanId = loan.loanId,
+            loanType = FriendLoanType.LENT,
+            friendName = "Kiran",
+            rawPhoneNumber = "9876599999",
+            isFromContacts = false,
+            amountMinorUnits = 100_000L,
+            accountId = bank.accountId,
+            loanDate = today,
+            notes = "Phone added later",
+            autoSmsEnabled = true,
+            reminderAfterDays = 5,
+            customSmsMessage = null
+        ).getOrThrow()
+        assertEquals("9876599999", updated.phoneNumber)
+        assertTrue(updated.autoSmsEnabled)
+
+        // Settle remaining ₹600 -> now deletion succeeds and reverts balance back cleanly!
+        finRepo.addFriendLoanPayment(loan.loanId, 60_000L, bank.accountId, today, "Final").getOrThrow()
+        assertTrue(finRepo.deleteFriendLoan(loan.loanId).isSuccess)
+        assertTrue(finRepo.snapshot.value.friendLoans.none { it.loanId == loan.loanId })
+    }
 }

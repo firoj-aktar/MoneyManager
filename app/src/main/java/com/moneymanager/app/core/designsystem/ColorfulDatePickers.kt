@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -275,7 +276,7 @@ fun ColorfulDatePickerDialog(
                         TextButton(
                             onClick = { onClear(); onDismiss() },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            modifier = Modifier.height(34.dp)
+                            modifier = Modifier.heightIn(min = 34.dp)
                         ) {
                             Text("Clear", color = AppColors.Expense, style = MaterialTheme.typography.labelMedium)
                         }
@@ -286,14 +287,14 @@ fun ColorfulDatePickerDialog(
                         TextButton(
                             onClick = onDismiss,
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.height(36.dp)
+                            modifier = Modifier.heightIn(min = 36.dp)
                         ) {
                             Text("Cancel", style = MaterialTheme.typography.labelMedium)
                         }
                         Button(
                             onClick = { onDateSelected(selectedDate.toString()) },
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                            modifier = Modifier.height(36.dp),
+                            modifier = Modifier.heightIn(min = 36.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
                         ) {
                             Text("Select Date", style = MaterialTheme.typography.labelMedium)
@@ -372,7 +373,7 @@ fun ColorfulDateRangePickerDialog(
                             }
                         }
                         Text(
-                            "${DateTimeUtils.formatDate(startDate, dateFormat)}  →  ${DateTimeUtils.formatDate(endDate, dateFormat)}",
+                            "${DateTimeUtils.formatDate(startDate, dateFormat)}  â†’  ${DateTimeUtils.formatDate(endDate, dateFormat)}",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
@@ -506,13 +507,13 @@ fun ColorfulDateRangePickerDialog(
                     TextButton(
                         onClick = onDismiss,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(36.dp)
+                        modifier = Modifier.heightIn(min = 36.dp)
                     ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
                     Spacer(Modifier.width(6.dp))
                     Button(
                         onClick = { onRangeSelected(startDate, endDate) },
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                        modifier = Modifier.height(36.dp),
+                        modifier = Modifier.heightIn(min = 36.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = AppColors.Indigo)
                     ) { Text("Apply Range", style = MaterialTheme.typography.labelMedium) }
                 }
@@ -563,7 +564,7 @@ private fun MonthCalendarGrid(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(38.dp)
+                                .heightIn(min = 38.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(cellBg)
                                 .clickable { onDayClick(date) },
@@ -688,7 +689,7 @@ fun ColorfulDateFieldCard(
 }
 
 /**
- * Interactive colorful calendar grid picker for recurring day-of-month (1–28),
+ * Interactive colorful calendar grid picker for recurring day-of-month (1â€“28),
  * eliminating manual typing for monthly auto-deposit dates.
  */
 @Composable
@@ -803,13 +804,13 @@ fun ColorfulDayOfMonthPickerDialog(
                     TextButton(
                         onClick = onDismiss,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(36.dp)
+                        modifier = Modifier.heightIn(min = 36.dp)
                     ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
                     Spacer(Modifier.width(6.dp))
                     Button(
                         onClick = { onDaySelected(selectedDay) },
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                        modifier = Modifier.height(36.dp),
+                        modifier = Modifier.heightIn(min = 36.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
                     ) { Text("Use Day $selectedDay", style = MaterialTheme.typography.labelMedium) }
                 }

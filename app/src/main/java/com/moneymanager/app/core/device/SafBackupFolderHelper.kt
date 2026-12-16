@@ -142,13 +142,64 @@ object SafBackupFolderHelper {
         fileUri: Uri
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            context.contentResolver.openInputStream(fileUri)
-                ?.bufferedReader(StandardCharsets.UTF_8)
-                ?.use { it.readText() }
-                ?.takeIf { it.isNotBlank() }
-                ?: error("Backup file is empty or unreadable.")
+            if (fileUri.scheme.equals("file", ignoreCase = true)) {
+                val path = fileUri.path ?: error("Invalid backup file path.")
+                java.io.File(path).readText(StandardCharsets.UTF_8)
+                    .takeIf { it.isNotBlank() }
+                    ?: error("Backup file is empty or unreadable.")
+            } else {
+                context.contentResolver.openInputStream(fileUri)
+                    ?.bufferedReader(StandardCharsets.UTF_8)
+                    ?.use { it.readText() }
+                    ?.takeIf { it.isNotBlank() }
+                    ?: error("Backup file is empty or unreadable.")
+            }
         }
     }
+
+    /**
+     * Automatically checks the static `Downloads/MoneyManagerBackups` folder via both
+     * MediaStore.Downloads (Android 10+) and direct filesystem read (where OS permits).
+     * Never throws; returns deduplicated entries sorted newest first.
+     */
+    suspend fun findStaticDownloadsBackupFilesBestEffort(context: Context): List<SafBackupFileEntry> =
+        withContext(Dispatchers.IO) {
+            val combined = mutableListOf<SafBackupFileEntry>()
+            val seenNames = mutableSetOf<String>()
+
+            for (entry in findDownloadsMediaStoreBackupFiles(context)) {
+                if (seenNames.add(entry.displayName.lowercase())) {
+                    combined.add(entry)
+                }
+            }
+
+            runCatching {
+                @Suppress("DEPRECATION")
+                val dlRoot = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                val backupDir = java.io.File(dlRoot, DEFAULT_AUTO_BACKUP_SUBDIR)
+                if (backupDir.exists() && backupDir.isDirectory && backupDir.canRead()) {
+                    backupDir.listFiles()
+                        ?.filter { f ->
+                            f.isFile && f.canRead() &&
+                                (f.name.lowercase().endsWith(".mmbak") || f.name.lowercase().contains("money_manager_backup"))
+                        }
+                        ?.forEach { f ->
+                            if (seenNames.add(f.name.lowercase())) {
+                                combined.add(
+                                    SafBackupFileEntry(
+                                        uri = Uri.fromFile(f),
+                                        displayName = f.name,
+                                        sizeBytes = f.length(),
+                                        lastModifiedMs = f.lastModified()
+                                    )
+                                )
+                            }
+                        }
+                }
+            }
+
+            combined.sortedByDescending { it.lastModifiedMs }
+        }
 
     /**
      * Writes or updates an encrypted `.mmbak` file directly inside

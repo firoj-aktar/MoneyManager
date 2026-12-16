@@ -1,5 +1,7 @@
 package com.moneymanager.app.feature.settings
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.biometric.BiometricManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -33,6 +36,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
@@ -56,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -66,6 +71,7 @@ import com.moneymanager.app.core.designsystem.AppIcons
 import com.moneymanager.app.core.designsystem.BankLogoBadge
 import com.moneymanager.app.core.designsystem.CompactInteractiveDialog
 import com.moneymanager.app.core.designsystem.ConfirmDialog
+import com.moneymanager.app.core.designsystem.GradientHeroCard
 import com.moneymanager.app.core.designsystem.IconBadge
 import com.moneymanager.app.core.designsystem.InteractiveRadioOption
 import com.moneymanager.app.core.designsystem.LocalAppStrings
@@ -150,7 +156,9 @@ fun SettingsScreen(
             // Signed-in Account Card
             state.activeUser?.let { user ->
                 item {
-                    PremiumCard(containerColor = AppColors.DeepNavy) {
+                    GradientHeroCard(
+                        gradientColors = listOf(Color(0xFF0E2949), Color(0xFF3730A3), Color(0xFF0FA9A3))
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
@@ -164,7 +172,7 @@ fun SettingsScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(user.displayName, style = MaterialTheme.typography.titleMedium, color = Color.White)
                                 Text(
-                                    "Mobile: ${user.maskedPhone} · Isolated vault",
+                                    "Mobile: ${user.maskedPhone} Â· Isolated vault",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFFCBD8E8)
                                 )
@@ -200,11 +208,29 @@ fun SettingsScreen(
                     Column {
                         NavSettingRow(
                             strings.labelLanguage,
-                            "${state.settings.language.displayLabel} · ${strings.noteBengaliInputSupported}",
+                            "${state.settings.language.displayLabel} Â· ${strings.noteBengaliInputSupported}",
                             Icons.Rounded.Language,
                             AppColors.Indigo
                         ) { dialogMode = "language" }
                         NavSettingRow(strings.labelTheme, state.settings.themeMode.label, Icons.Rounded.Palette, AppColors.DeepNavy) { dialogMode = "theme" }
+                        val currentFontScale = LocalDensity.current.fontScale
+                        val scaleLabel = when {
+                            currentFontScale < 0.94f -> "Small"
+                            currentFontScale > 1.08f && currentFontScale < 1.24f -> "Large"
+                            currentFontScale >= 1.24f -> "Extra Large"
+                            else -> "Default"
+                        }
+                        val scalePercent = kotlin.math.round(currentFontScale * 100f).toInt()
+                        NavSettingRow(
+                            title = "Text Size (System Setting)",
+                            subtitle = "$scaleLabel ($scalePercent%) · Follows phone Display Settings",
+                            icon = Icons.Rounded.TextFields,
+                            tint = Color(0xFF7C3AED)
+                        ) {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
+                            }
+                        }
                         NavSettingRow(strings.labelCurrency, state.settings.currency.label, Icons.Rounded.AccountBalance, AppColors.Teal) { dialogMode = "currency" }
                         NavSettingRow(strings.labelDateFormat, state.settings.dateFormat.sampleLabel, Icons.Rounded.Info, AppColors.Savings) { dialogMode = "date" }
                         val defaultAcc = state.accounts.find { it.accountId == state.settings.defaultAccountId }
@@ -258,7 +284,7 @@ fun SettingsScreen(
                         ) {}
                         NavSettingRow(
                             if (state.activeUser?.quickPinEnabled == true) "Change 4-Digit Quick PIN" else "Set Up 4-Digit Quick PIN",
-                            if (state.activeUser?.quickPinEnabled == true) "Enabled · Asked when reopening app" else "Optional · Fast 4-digit unlock on reopen",
+                            if (state.activeUser?.quickPinEnabled == true) "Enabled Â· Asked when reopening app" else "Optional Â· Fast 4-digit unlock on reopen",
                             Icons.Rounded.Lock,
                             AppColors.DeepNavy
                         ) { dialogMode = "pin_setup" }
@@ -320,9 +346,9 @@ fun SettingsScreen(
                         VisibilityDefaultSwitch("Income Summary Card", state.settings.hideIncomeByDefault, onSetHideIncomeByDefault, tint = AppColors.Income)
                         VisibilityDefaultSwitch("Expense Summary Card", state.settings.hideExpenseByDefault, onSetHideExpenseByDefault, tint = AppColors.Expense)
                         VisibilityDefaultSwitch("Net Savings Card", state.settings.hideSavingsByDefault, onSetHideSavingsByDefault, tint = AppColors.Savings)
-                        VisibilityDefaultSwitch("History · Expenses", state.settings.hideExpenseHistoryByDefault, onSetHideExpenseHistoryByDefault, "Default for new expenses & updates current list", tint = AppColors.Rose)
-                        VisibilityDefaultSwitch("History · Incomes", state.settings.hideIncomeHistoryByDefault, onSetHideIncomeHistoryByDefault, "Default for new incomes & updates current list", tint = AppColors.Emerald)
-                        VisibilityDefaultSwitch("History · Transfers", state.settings.hideTransferHistoryByDefault, onSetHideTransferHistoryByDefault, "Default for new transfers & updates current list", tint = AppColors.Indigo)
+                        VisibilityDefaultSwitch("History Â· Expenses", state.settings.hideExpenseHistoryByDefault, onSetHideExpenseHistoryByDefault, "Default for new expenses & updates current list", tint = AppColors.Rose)
+                        VisibilityDefaultSwitch("History Â· Incomes", state.settings.hideIncomeHistoryByDefault, onSetHideIncomeHistoryByDefault, "Default for new incomes & updates current list", tint = AppColors.Emerald)
+                        VisibilityDefaultSwitch("History Â· Transfers", state.settings.hideTransferHistoryByDefault, onSetHideTransferHistoryByDefault, "Default for new transfers & updates current list", tint = AppColors.Indigo)
                         VisibilityDefaultSwitch("Budgets", state.settings.hideBudgetsByDefault, onSetHideBudgetsByDefault, tint = AppColors.Amber)
                         VisibilityDefaultSwitch("Reports & Analytics", state.settings.hideReportsByDefault, onSetHideReportsByDefault, tint = Color(0xFF0284C7))
                         VisibilityDefaultSwitch("Savings Goals", state.settings.hideGoalsByDefault, onSetHideGoalsByDefault, tint = Color(0xFF7C3AED))
@@ -338,7 +364,7 @@ fun SettingsScreen(
             item {
                 PremiumCard(contentPadding = PaddingValues(vertical = 4.dp)) {
                     Column {
-                        NavSettingRow("Privacy & Security Info", "100% offline · AES-256-GCM · No database", Icons.Rounded.Security, AppColors.Income) { dialogMode = "privacy" }
+                        NavSettingRow("Privacy & Security Info", "100% offline Â· AES-256-GCM Â· No database", Icons.Rounded.Security, AppColors.Income) { dialogMode = "privacy" }
                         NavSettingRow("About Money Manager", "Version ${BuildConfig.VERSION_NAME}", Icons.Rounded.Info, AppColors.Savings) { dialogMode = "about" }
                         NavSettingRow("Clear All Application Data", "Permanently wipe encrypted files & reset key", Icons.Rounded.DeleteForever, AppColors.Expense) { dialogMode = "clear_all" }
                     }
@@ -427,7 +453,7 @@ fun SettingsScreen(
                         onClick = { onSetupOrChangePin(pin, confirm); dialogMode = null },
                         enabled = pin.length == 4 && confirm.length == 4,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                        modifier = Modifier.height(36.dp),
+                        modifier = Modifier.heightIn(min = 36.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
                     ) { Text("Save 4-Digit PIN", style = MaterialTheme.typography.labelMedium) }
                 },
@@ -435,7 +461,7 @@ fun SettingsScreen(
                     TextButton(
                         onClick = { dialogMode = null },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(36.dp)
+                        modifier = Modifier.heightIn(min = 36.dp)
                     ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
                 }
             ) {
@@ -469,7 +495,7 @@ fun SettingsScreen(
                         onClick = { onDisablePin(pin); dialogMode = null },
                         enabled = pin.length == 4,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                        modifier = Modifier.height(36.dp),
+                        modifier = Modifier.heightIn(min = 36.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = AppColors.Expense)
                     ) { Text("Verify & Remove", style = MaterialTheme.typography.labelMedium) }
                 },
@@ -477,7 +503,7 @@ fun SettingsScreen(
                     TextButton(
                         onClick = { dialogMode = null },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(36.dp)
+                        modifier = Modifier.heightIn(min = 36.dp)
                     ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
                 }
             ) {
@@ -501,7 +527,7 @@ fun SettingsScreen(
                     Button(
                         onClick = { onChangePassword(cur, nxt, conf); dialogMode = null },
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                        modifier = Modifier.height(36.dp),
+                        modifier = Modifier.heightIn(min = 36.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
                     ) { Text("Update", style = MaterialTheme.typography.labelMedium) }
                 },
@@ -509,7 +535,7 @@ fun SettingsScreen(
                     TextButton(
                         onClick = { dialogMode = null },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(36.dp)
+                        modifier = Modifier.heightIn(min = 36.dp)
                     ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
                 }
             ) {
@@ -547,7 +573,7 @@ fun SettingsScreen(
                         onClick = { onClearAllData(pwd); dialogMode = null },
                         enabled = confirmText == "DELETE" && pwd.isNotBlank(),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                        modifier = Modifier.height(36.dp),
+                        modifier = Modifier.heightIn(min = 36.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = AppColors.Expense)
                     ) { Text("Erase My Data", style = MaterialTheme.typography.labelMedium) }
                 },
@@ -555,7 +581,7 @@ fun SettingsScreen(
                     TextButton(
                         onClick = { dialogMode = null },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(36.dp)
+                        modifier = Modifier.heightIn(min = 36.dp)
                     ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
                 }
             ) {
@@ -586,19 +612,19 @@ fun SettingsScreen(
                 TextButton(
                     onClick = { dialogMode = null },
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    modifier = Modifier.height(36.dp)
+                    modifier = Modifier.heightIn(min = 36.dp)
                 ) { Text("Close", style = MaterialTheme.typography.labelMedium) }
             }
         ) {
             Text(
-                "• 100% offline: no INTERNET permission is declared.\n" +
-                    "• Multi-account isolation: each mobile number is stored only as a salted SHA-256 hash and gets its own encrypted vault folder (users/<userId>/) protected by a unique random 256-bit DEK.\n" +
-                    "• Strict privacy gate: no financial data is loaded or shown while signed out or locked; DEKs & caches are wiped on logout.\n" +
-                    "• Zero databases: no SQLite, Room, Realm, or cloud backend.\n" +
-                    "• Atomic writes with fsync, post-write validation, and .bak recovery.\n" +
-                    "• Android Auto Backup and cloud extraction are disabled.\n" +
-                    "• Login passwords use PBKDF2-HMAC-SHA256 (120,000 iterations) + per-account exponential lockout.\n" +
-                    "• Manual backups use a separate password + PBKDF2 (210,000 iterations).",
+                "â€¢ 100% offline: no INTERNET permission is declared.\n" +
+                    "â€¢ Multi-account isolation: each mobile number is stored only as a salted SHA-256 hash and gets its own encrypted vault folder (users/<userId>/) protected by a unique random 256-bit DEK.\n" +
+                    "â€¢ Strict privacy gate: no financial data is loaded or shown while signed out or locked; DEKs & caches are wiped on logout.\n" +
+                    "â€¢ Zero databases: no SQLite, Room, Realm, or cloud backend.\n" +
+                    "â€¢ Atomic writes with fsync, post-write validation, and .bak recovery.\n" +
+                    "â€¢ Android Auto Backup and cloud extraction are disabled.\n" +
+                    "â€¢ Login passwords use PBKDF2-HMAC-SHA256 (120,000 iterations) + per-account exponential lockout.\n" +
+                    "â€¢ Manual backups use a separate password + PBKDF2 (210,000 iterations).",
                 style = MaterialTheme.typography.bodySmall
             )
         }
@@ -620,7 +646,7 @@ fun SettingsScreen(
                 TextButton(
                     onClick = { dialogMode = null },
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    modifier = Modifier.height(36.dp)
+                    modifier = Modifier.heightIn(min = 36.dp)
                 ) { Text("OK", style = MaterialTheme.typography.labelMedium) }
             }
         ) {
@@ -669,7 +695,7 @@ private fun VisibilityDefaultSwitch(
     val stateLabel = if (hideByDefault) "Default: Hidden" else "Default: Shown"
     SwitchSettingRow(
         title = title,
-        subtitle = if (extraNote != null) "$stateLabel · $extraNote" else stateLabel,
+        subtitle = if (extraNote != null) "$stateLabel Â· $extraNote" else stateLabel,
         icon = if (hideByDefault) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
         tint = tint,
         checked = hideByDefault,
@@ -725,7 +751,7 @@ private fun <T> RadioPickerDialog(
             TextButton(
                 onClick = onDismiss,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp)
+                modifier = Modifier.heightIn(min = 36.dp)
             ) { Text("Close", style = MaterialTheme.typography.labelMedium) }
         }
     ) {
