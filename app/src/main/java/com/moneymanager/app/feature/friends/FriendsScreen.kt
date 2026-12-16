@@ -105,7 +105,7 @@ fun FriendsScreen(
     onSaveLoan: (FriendLoanFormInput) -> Unit,
     onAddPayment: (loanId: String, amountInput: String, accountId: String, date: String, note: String) -> Unit,
     onDeleteLoan: (String) -> Unit,
-    onSendSmsNow: (FriendLoan) -> Unit,
+    onSendSmsNow: (FriendLoan, String?) -> Unit,
     onPostFeedback: (String) -> Unit,
     onConsumeFeedback: () -> Unit,
     onDismissSmsFallback: () -> Unit
@@ -121,6 +121,8 @@ fun FriendsScreen(
     var showContactSearch by remember { mutableStateOf(false) }
     var pickedContact by remember { mutableStateOf<ContactEntry?>(null) }
     var pendingSmsLoan by remember { mutableStateOf<FriendLoan?>(null) }
+    var smsConfirmTarget by remember { mutableStateOf<FriendLoan?>(null) }
+    var smsConfirmMessage by remember { mutableStateOf("") }
     var hasSmsPermission by remember { mutableStateOf(AndroidSmsSender.hasSendSmsPermission(context)) }
 
     val smsPermissionLauncher = rememberLauncherForActivityResult(
@@ -131,7 +133,8 @@ fun FriendsScreen(
         pendingSmsLoan = null
         if (granted) {
             if (pending != null) {
-                onSendSmsNow(pending)
+                smsConfirmMessage = FriendLoanSmsFormatter.resolveSmsMessage(pending, state.settings.currency, state.settings.dateFormat)
+                smsConfirmTarget = pending
             } else {
                 onPostFeedback("SIM SMS permission granted.")
             }
@@ -208,7 +211,7 @@ fun FriendsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                "Lent & Borrow Â· Net Position",
+                                "Lent & Borrow · Net Position",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = Color(0xFFCBD8E8)
                             )
@@ -368,7 +371,7 @@ fun FriendsScreen(
                         EmptyStateView(
                             title = if (state.loans.isEmpty()) "No Lent or Borrow Records" else "No Matching Records",
                             subtitle = "Track money lent to or borrowed from any person (friend, family, colleague, shop...), link a bank/cash account, pick from Contacts or type manually, and send automatic or manual SIM SMS reminders.",
-                            actionLabel = "Add Lent / Borrow",
+                            actionLabel = "Add Lend / Borrow",
                             onAction = {
                                 editingLoan = null
                                 showEditor = true
@@ -388,12 +391,8 @@ fun FriendsScreen(
                         onToggleMask = { onToggleLoanVisibility(loan.loanId) },
                         onSendSms = {
                             if (FriendLoanSmsFormatter.isValidPhoneNumber(loan.phoneNumber)) {
-                                if (AndroidSmsSender.hasSendSmsPermission(context)) {
-                                    onSendSmsNow(loan)
-                                } else {
-                                    pendingSmsLoan = loan
-                                    smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
-                                }
+                                smsConfirmMessage = FriendLoanSmsFormatter.resolveSmsMessage(loan, currency, dateFormat)
+                                smsConfirmTarget = loan
                             } else {
                                 onPostFeedback("Add a valid phone number first to send SMS.")
                             }
@@ -524,6 +523,56 @@ fun FriendsScreen(
         }
     }
 
+    smsConfirmTarget?.let { loan ->
+        CompactInteractiveDialog(
+            title = "Confirm SMS Send",
+            onDismiss = { smsConfirmTarget = null },
+            headerGradientColors = AppColors.HeaderGradient,
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val finalMsg = smsConfirmMessage.trim()
+                        smsConfirmTarget = null
+                        if (AndroidSmsSender.hasSendSmsPermission(context)) {
+                            onSendSmsNow(loan, finalMsg.takeIf { it.isNotEmpty() })
+                        } else {
+                            pendingSmsLoan = loan
+                            smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+                        }
+                    },
+                    enabled = smsConfirmMessage.isNotBlank(),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                    modifier = Modifier.heightIn(min = 36.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.Income)
+                ) { Text("Send via SIM", style = MaterialTheme.typography.labelMedium) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { smsConfirmTarget = null },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.heightIn(min = 36.dp)
+                ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "To: ${loan.friendName} (${loan.phoneNumber})",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                com.moneymanager.app.core.designsystem.AppTextField(
+                    value = smsConfirmMessage,
+                    onValueChange = { smsConfirmMessage = it },
+                    label = { Text("SMS Message (editable)") },
+                    singleLine = false,
+                    minLines = 3,
+                    maxLines = 5,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+
     state.smsFallbackRequest?.let { req ->
         CompactInteractiveDialog(
             title = "Open SMS App?",
@@ -640,7 +689,7 @@ private fun FriendLoanCard(
                             )
                         }
                         Text(
-                            text = "${account?.accountName ?: "Account"} Â· ${DateTimeUtils.formatDate(loan.loanDate, dateFormat)}",
+                            text = "${account?.accountName ?: "Account"} · ${DateTimeUtils.formatDate(loan.loanDate, dateFormat)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -683,18 +732,26 @@ private fun FriendLoanCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (loan.autoSmsEnabled && !loan.isSettled && loan.reminderDate != null) {
+                    val timesLabel = loan.autoSmsTimes.joinToString(", ") { slot ->
+                        val p = slot.split(":")
+                        val hh = p.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 23) ?: 9
+                        val mm = p.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 59) ?: 0
+                        val h12 = if (hh == 0) 12 else if (hh > 12) hh - 12 else hh
+                        val ap = if (hh < 12) "AM" else "PM"
+                        "$h12:${mm.toString().padStart(2, '0')} $ap"
+                    }
                     val label = when {
-                        daysLeft == null -> "Auto-SMS: ${DateTimeUtils.formatDate(loan.reminderDate, dateFormat)}"
-                        daysLeft < 0L -> "Overdue ${-daysLeft}d Â· Auto-SMS"
-                        daysLeft == 0L -> "Due Today Â· Auto-SMS"
-                        else -> "Auto-SMS in ${daysLeft}d (${DateTimeUtils.formatDate(loan.reminderDate, dateFormat)})"
+                        daysLeft == null -> "Auto-SMS: ${DateTimeUtils.formatDate(loan.reminderDate, dateFormat)} · $timesLabel"
+                        daysLeft < 0L -> "Overdue ${-daysLeft}d · $timesLabel"
+                        daysLeft == 0L -> "Due Today · $timesLabel"
+                        else -> "Auto-SMS in ${daysLeft}d (${DateTimeUtils.formatDate(loan.reminderDate, dateFormat)}) · $timesLabel"
                     }
                     val color = if (daysLeft != null && daysLeft <= 0L) AppColors.Warning else AppColors.Teal
                     StatusPill(label = label, color = color)
                 }
                 when (loan.smsStatus) {
                     SmsDeliveryStatus.SENT -> StatusPill(
-                        label = "SMS Sent${loan.lastSmsSentAt?.let { " Â· ${DateTimeUtils.formatDateTime(it, dateFormat)}" }.orEmpty()}",
+                        label = "SMS Sent${loan.lastSmsSentAt?.let { " · ${DateTimeUtils.formatDateTime(it, dateFormat)}" }.orEmpty()}",
                         color = AppColors.Income
                     )
                     SmsDeliveryStatus.FAILED -> StatusPill(label = "SMS Failed", color = AppColors.Expense)
@@ -753,7 +810,7 @@ private fun FriendLoanCard(
                 IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
                     Icon(
                         Icons.Rounded.Delete,
-                        contentDescription = if (isPending) "Pending entry â€” settle first to delete" else "Delete",
+                        contentDescription = if (isPending) "Pending entry — settle first to delete" else "Delete",
                         tint = if (isPending) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f) else AppColors.Expense,
                         modifier = Modifier.size(17.dp)
                     )

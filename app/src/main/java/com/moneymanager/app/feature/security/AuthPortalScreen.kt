@@ -217,7 +217,7 @@ fun AuthPortalScreen(
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "Private Offline Accounts Â· Isolated AES-256-GCM Vaults",
+            text = "Private Offline Accounts · Isolated AES-256-GCM Vaults",
             style = MaterialTheme.typography.bodySmall,
             color = Color(0xFFCBD8E8),
             textAlign = TextAlign.Center
@@ -267,7 +267,7 @@ fun AuthPortalScreen(
                         onValueChange = onPhoneChange,
                         label = { Text("Mobile Number") },
                         placeholder = { Text("e.g. 9876543210") },
-                        supportingText = { Text("10â€“15 digits Â· stored only as salted SHA-256 hash") },
+                        supportingText = { Text("10–15 digits · stored only as salted SHA-256 hash") },
                         leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         singleLine = true,
@@ -390,7 +390,7 @@ fun AuthPortalScreen(
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                         modifier = Modifier.heightIn(min = 30.dp)
                                     ) {
-                                        Text("Switch to Sign In â†’", style = MaterialTheme.typography.labelMedium)
+                                        Text("Switch to Sign In →", style = MaterialTheme.typography.labelMedium)
                                     }
                                 }
                             }
@@ -457,7 +457,7 @@ fun AuthPortalScreen(
                             )
                             Text(
                                 text = if (state.discoveredBackupCount > 0) {
-                                    "Sign In automatically loads your matching backup file â€” or pick a file / folder manually below."
+                                    "Sign In automatically loads your matching backup file — or pick a file / folder manually below."
                                 } else {
                                     "Sign In checks Downloads/MoneyManagerBackups automatically first. If not found, pick your local backup file or link the folder below."
                                 },

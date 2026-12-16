@@ -2529,7 +2529,8 @@ class FinanceRepository @Inject constructor(
         autoSmsEnabled: Boolean,
         reminderAfterDays: Int,
         customSmsMessage: String?,
-        sendSmsNow: Boolean
+        sendSmsNow: Boolean,
+        autoSmsTimes: List<String> = listOf("09:00")
     ): Result<FriendLoan> = opMutex.withLock {
         runCatching {
             val cleanName = friendName.trim()
@@ -2548,6 +2549,7 @@ class FinanceRepository @Inject constructor(
             require(DateTimeUtils.parseLocalDate(loanDate) != null) { "Select a valid date." }
             val clampedDays = reminderAfterDays.coerceIn(1, 365)
             val reminderDate = FriendLoanSmsFormatter.computeReminderDate(loanDate, clampedDays)
+            val cleanTimes = normalizeSmsTimes(autoSmsTimes)
             val now = DateTimeUtils.nowUtcIso()
             val settings = storageRepository.getSettings()
             val loanId = "loan_${UUID.randomUUID()}"
@@ -2565,6 +2567,7 @@ class FinanceRepository @Inject constructor(
                 autoSmsEnabled = effectiveAutoSms,
                 reminderAfterDays = clampedDays,
                 reminderDate = if (effectiveAutoSms) reminderDate else null,
+                autoSmsTimes = cleanTimes,
                 customSmsMessage = customSmsMessage?.trim()?.takeIf { it.isNotEmpty() },
                 smsStatus = if (effectiveAutoSms) SmsDeliveryStatus.SCHEDULED else SmsDeliveryStatus.NOT_SENT,
                 isAmountHidden = settings.hideFriendsByDefault,
@@ -2598,7 +2601,8 @@ class FinanceRepository @Inject constructor(
         notes: String?,
         autoSmsEnabled: Boolean,
         reminderAfterDays: Int,
-        customSmsMessage: String?
+        customSmsMessage: String?,
+        autoSmsTimes: List<String> = listOf("09:00")
     ): Result<FriendLoan> = opMutex.withLock {
         runCatching {
             val cleanName = friendName.trim()
@@ -2617,12 +2621,14 @@ class FinanceRepository @Inject constructor(
             val old = existingList[idx]
             val clampedDays = reminderAfterDays.coerceIn(1, 365)
             val reminderDate = FriendLoanSmsFormatter.computeReminderDate(loanDate, clampedDays)
+            val cleanTimes = normalizeSmsTimes(autoSmsTimes)
             val now = DateTimeUtils.nowUtcIso()
             val paid = FriendLoanSmsFormatter.paidAmountMinorUnits(old)
             val settled = paid >= amountMinorUnits
             val enableAuto = autoSmsEnabled && !settled && normalizedPhone.isNotEmpty()
             val resetSchedule = enableAuto && (
                 old.reminderDate != reminderDate ||
+                    old.autoSmsTimes != cleanTimes ||
                     old.phoneNumber != normalizedPhone ||
                     old.customSmsMessage != customSmsMessage?.trim()?.takeIf { it.isNotEmpty() } ||
                     !old.autoSmsEnabled
@@ -2638,7 +2644,9 @@ class FinanceRepository @Inject constructor(
                 notes = notes?.trim()?.takeIf { it.isNotEmpty() },
                 autoSmsEnabled = enableAuto,
                 reminderAfterDays = clampedDays,
-                reminderDate = if (autoSmsEnabled) reminderDate else null,
+                reminderDate = if (enableAuto) reminderDate else null,
+                autoSmsTimes = cleanTimes,
+                sentSlotKeys = if (resetSchedule) emptyList() else old.sentSlotKeys,
                 customSmsMessage = customSmsMessage?.trim()?.takeIf { it.isNotEmpty() },
                 isSettled = settled,
                 lastAutoSmsDate = if (resetSchedule) null else old.lastAutoSmsDate,
@@ -2793,6 +2801,14 @@ class FinanceRepository @Inject constructor(
         }
     }
 
+    private fun normalizeSmsTimes(raw: List<String>): List<String> = raw
+        .map { it.trim() }
+        .filter { Regex("^\\d{2}:\\d{2}$").matches(it) }
+        .distinct()
+        .sorted()
+        .take(6)
+        .ifEmpty { listOf("09:00") }
+
     private suspend fun syncSmsScheduleEntryLocked(
         loan: FriendLoan,
         settings: AppSettings,
@@ -2808,7 +2824,18 @@ class FinanceRepository @Inject constructor(
         }
         val existingSchedule = storageRepository.getSmsSchedules()
             .find { it.loanId == loan.loanId && it.userId == userId }
-        val alreadySent = if (forceRearm) false else (existingSchedule?.sent == true || loan.lastAutoSmsDate != null)
+        val cleanTimes = normalizeSmsTimes(loan.autoSmsTimes)
+        val mergedSentSlots = if (forceRearm) {
+            emptyList()
+        } else {
+            (existingSchedule?.sentSlotKeys.orEmpty() + loan.sentSlotKeys).distinct().sorted()
+        }
+        val allSent = if (forceRearm) {
+            false
+        } else {
+            cleanTimes.all { "${loan.reminderDate}_$it" in mergedSentSlots } ||
+                (existingSchedule?.sent == true && existingSchedule.dueDate == loan.reminderDate)
+        }
         val msg = FriendLoanSmsFormatter.resolveSmsMessage(loan, settings.currency, settings.dateFormat)
         storageRepository.upsertSmsSchedule(
             SmsReminderSchedule(
@@ -2818,11 +2845,13 @@ class FinanceRepository @Inject constructor(
                 phoneNumber = loan.phoneNumber,
                 message = msg,
                 dueDate = loan.reminderDate,
+                sendTimes = cleanTimes,
+                sentSlotKeys = mergedSentSlots,
                 enabled = true,
-                sent = alreadySent,
-                sentAt = if (alreadySent) (existingSchedule?.sentAt ?: loan.lastSmsSentAt) else null,
-                lastStatus = if (alreadySent) SmsDeliveryStatus.SENT else SmsDeliveryStatus.SCHEDULED,
-                lastError = if (alreadySent) null else existingSchedule?.lastError,
+                sent = allSent,
+                sentAt = if (mergedSentSlots.isNotEmpty() || allSent) (existingSchedule?.sentAt ?: loan.lastSmsSentAt) else null,
+                lastStatus = if (allSent) SmsDeliveryStatus.SENT else if (existingSchedule?.lastStatus == SmsDeliveryStatus.FAILED || existingSchedule?.lastStatus == SmsDeliveryStatus.PERMISSION_REQUIRED) existingSchedule.lastStatus else SmsDeliveryStatus.SCHEDULED,
+                lastError = if (allSent) null else existingSchedule?.lastError,
                 updatedAt = DateTimeUtils.nowUtcIso()
             )
         )
@@ -2839,13 +2868,15 @@ class FinanceRepository @Inject constructor(
         var changed = false
         val merged = loans.map { loan ->
             val sched = schedules[loan.loanId] ?: return@map loan
-            if (sched.sent && loan.lastAutoSmsDate == null) {
+            val newSlotsCount = sched.sentSlotKeys.count { it !in loan.sentSlotKeys }
+            if (newSlotsCount > 0 || (sched.sent && loan.lastAutoSmsDate == null)) {
                 changed = true
                 loan.copy(
                     smsStatus = SmsDeliveryStatus.SENT,
-                    smsSendCount = loan.smsSendCount + 1,
+                    smsSendCount = loan.smsSendCount + newSlotsCount.coerceAtLeast(if (sched.sent && loan.lastAutoSmsDate == null) 1 else 0),
+                    sentSlotKeys = (loan.sentSlotKeys + sched.sentSlotKeys).distinct().sorted(),
                     lastSmsSentAt = sched.sentAt ?: loan.lastSmsSentAt,
-                    lastAutoSmsDate = sched.sentAt?.take(10) ?: DateTimeUtils.todayIso(),
+                    lastAutoSmsDate = if (sched.sent) (sched.sentAt?.take(10) ?: DateTimeUtils.todayIso()) else loan.lastAutoSmsDate,
                     lastSmsError = null,
                     updatedAt = sched.updatedAt
                 )

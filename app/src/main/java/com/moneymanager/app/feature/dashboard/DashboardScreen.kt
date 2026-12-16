@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -451,7 +452,7 @@ fun DashboardScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Text("Open â†’", style = MaterialTheme.typography.labelMedium, color = AppColors.Teal)
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = AppColors.Teal)
                     }
                 }
             }
@@ -483,7 +484,7 @@ fun DashboardScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Text("Open â†’", style = MaterialTheme.typography.labelMedium, color = AppColors.Rose)
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = AppColors.Rose)
                     }
                 }
             }
@@ -515,7 +516,7 @@ fun DashboardScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Text("Open â†’", style = MaterialTheme.typography.labelMedium, color = AppColors.Indigo)
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = AppColors.Indigo)
                     }
                 }
             }
@@ -537,7 +538,7 @@ fun DashboardScreen(
                     PremiumCard {
                         EmptyStateView(
                             title = "Add Your Banks & Cash",
-                            subtitle = "Choose from 40+ Indian banks (SBI, HDFC, ICICI, Axis, PNB, Kotak, PhonePe...) or type a custom bank name, plus Cash â€” with optional monthly auto-add.",
+                            subtitle = "Choose from 40+ Indian banks (SBI, HDFC, ICICI, Axis, PNB, Kotak, PhonePe...) or type a custom bank name, plus Cash — with optional monthly auto-add.",
                             actionLabel = "Add Bank / Cash",
                             onAction = {
                                 editingAccount = null
@@ -573,7 +574,7 @@ fun DashboardScreen(
                         onClick = onOpenAccounts,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Manage All Banks, Active/Deactivated â†’", color = AppColors.Teal)
+                        Text("Manage All Banks, Active/Deactivated →", color = AppColors.Teal)
                     }
                 }
             }
@@ -598,7 +599,7 @@ fun DashboardScreen(
                                 )
                             }
                             Text(
-                                text = "${first.title} Â· ${MoneyFormatter.format(first.amountMinorUnits, currency)} Â· Due ${DateTimeUtils.formatDate(first.dueDate, dateFormat)}",
+                                text = "${first.title} · ${MoneyFormatter.format(first.amountMinorUnits, currency)} · Due ${DateTimeUtils.formatDate(first.dueDate, dateFormat)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer
                             )
@@ -724,7 +725,7 @@ fun DashboardScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     Text(
-                                        text = if (state.visibility.savingsSummaryHidden) "â€¢â€¢%" else "${state.summary.savingsRatePercent.toPlainString()}%",
+                                        text = if (state.visibility.savingsSummaryHidden) "••%" else "${state.summary.savingsRatePercent.toPlainString()}%",
                                         style = MaterialTheme.typography.titleSmall.tabular(),
                                         color = AppColors.Savings
                                     )
@@ -801,7 +802,7 @@ fun DashboardScreen(
                                 DonutChart(
                                     slices = slices,
                                     centerTitle = "Spent",
-                                    centerValue = if (state.visibility.expenseSummaryHidden) "â€¢â€¢â€¢â€¢" else MoneyFormatter.formatCompact(
+                                    centerValue = if (state.visibility.expenseSummaryHidden) "••••" else MoneyFormatter.formatCompact(
                                         state.summary.expenseMinorUnits,
                                         currency
                                     ),
@@ -918,7 +919,7 @@ fun DashboardScreen(
                                 categoryIconKey = cat?.icon ?: if (tx.transactionType == TransactionType.TRANSFER) "transfer" else "category",
                                 categoryColor = cat?.let { Color(it.color) } ?: transactionTypeColor(tx.transactionType),
                                 accountLabel = if (tx.transactionType == TransactionType.TRANSFER && destAcc != null) {
-                                    "${acc?.accountName ?: "Account"} â†’ ${destAcc.accountName}"
+                                    "${acc?.accountName ?: "Account"} → ${destAcc.accountName}"
                                 } else {
                                     acc?.accountName ?: "Account"
                                 },
@@ -942,7 +943,7 @@ fun DashboardScreen(
                                 badgeLabel = loan.loanType.shortLabel,
                                 badgeColor = accent,
                                 icon = Icons.Rounded.Payments,
-                                subtitle = "${acc?.accountName ?: "Account"} Â· ${DateTimeUtils.formatDateTime(loan.createdAt, dateFormat)}",
+                                subtitle = "${acc?.accountName ?: "Account"} · ${DateTimeUtils.formatDateTime(loan.createdAt, dateFormat)}",
                                 trailingLabel = "Lent & Borrow",
                                 amountText = "$sign${MoneyFormatter.format(loan.amountMinorUnits, currency)}",
                                 amountColor = accent,
@@ -966,7 +967,7 @@ fun DashboardScreen(
                                 badgeLabel = if (isReceivedBack) "Received" else "Repaid",
                                 badgeColor = AppColors.Teal,
                                 icon = Icons.Rounded.Payments,
-                                subtitle = "${acc?.accountName ?: "Account"} Â· ${DateTimeUtils.formatDateTime(pay.createdAt, dateFormat)}",
+                                subtitle = "${acc?.accountName ?: "Account"} · ${DateTimeUtils.formatDateTime(pay.createdAt, dateFormat)}",
                                 trailingLabel = "Repayment",
                                 amountText = "$sign${MoneyFormatter.format(pay.amountMinorUnits, currency)}",
                                 amountColor = accent,
@@ -984,11 +985,11 @@ fun DashboardScreen(
                             val monthLabel = MessMessageFormatter.formatMonthLabel(entry.payment.monthKey)
                             val timeText = entry.payment.paidAt?.let { DateTimeUtils.formatDateTime(it, dateFormat) } ?: monthLabel
                             UnifiedExternalEntryCard(
-                                title = "${entry.member.name} Â· ${entry.config.messName}",
+                                title = "${entry.member.name} · ${entry.config.messName}",
                                 badgeLabel = typeLabel,
                                 badgeColor = AppColors.Rose,
                                 icon = Icons.Rounded.Groups,
-                                subtitle = "${acc?.accountName ?: monthLabel} Â· $timeText",
+                                subtitle = "${acc?.accountName ?: monthLabel} · $timeText",
                                 trailingLabel = "Paid",
                                 amountText = "+${MoneyFormatter.format(entry.amountMinorUnits, currency)}",
                                 amountColor = AppColors.Income,
@@ -1383,7 +1384,7 @@ fun TransactionRowCard(
                     }
                     if (destinationAccount != null) {
                         Text(
-                            text = "${account?.accountName ?: "Account"} â†’ ",
+                            text = "${account?.accountName ?: "Account"} → ",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -1399,7 +1400,7 @@ fun TransactionRowCard(
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = "${destinationAccount.accountName} Â· ${DateTimeUtils.formatDateTime(transaction.createdAt, dateFormat)}",
+                            text = "${destinationAccount.accountName} · ${DateTimeUtils.formatDateTime(transaction.createdAt, dateFormat)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -1408,7 +1409,7 @@ fun TransactionRowCard(
                         )
                     } else {
                         Text(
-                            text = "$accountLabel Â· ${DateTimeUtils.formatDateTime(transaction.createdAt, dateFormat)}",
+                            text = "$accountLabel · ${DateTimeUtils.formatDateTime(transaction.createdAt, dateFormat)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -1422,7 +1423,7 @@ fun TransactionRowCard(
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = if (maskBalance) {
-                            "${currency.symbol}â€¢â€¢â€¢â€¢"
+                            "${currency.symbol}••••"
                         } else {
                             "$prefix${MoneyFormatter.format(transaction.amountMinorUnits, currency)}"
                         },

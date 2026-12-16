@@ -142,7 +142,7 @@ fun CategoriesScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(cat.name, style = MaterialTheme.typography.titleSmall)
                                 val budgetNote = cat.monthlyBudgetMinorUnits?.let {
-                                    " Â· Budget ${MoneyFormatter.format(it, state.settings.currency)}"
+                                    " · Budget ${MoneyFormatter.format(it, state.settings.currency)}"
                                 } ?: ""
                                 Text(
                                     "$usage transaction(s)$budgetNote",

@@ -5,6 +5,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -80,7 +82,7 @@ import com.moneymanager.app.core.model.TransactionType
 import com.moneymanager.app.feature.dashboard.TransactionRowCard
 import java.time.LocalDate
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TransactionsScreen(
     state: TransactionsUiState,
@@ -109,6 +111,8 @@ fun TransactionsScreen(
     var showCategoryMenu by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var pendingDeleteId by remember { mutableStateOf<String?>(null) }
+    // Single top eye toggle — defaults to Show mode (false); controls ALL amounts below!
+    var hideAllAmounts by remember { mutableStateOf(false) }
 
     if (!state.isLoaded) {
         LoadingView()
@@ -147,6 +151,15 @@ fun TransactionsScreen(
                     placeholderText = strings.searchPlaceholderTx,
                     modifier = Modifier.weight(1f)
                 )
+                IconButton(
+                    onClick = { hideAllAmounts = !hideAllAmounts }
+                ) {
+                    Icon(
+                        imageVector = if (hideAllAmounts) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                        contentDescription = if (hideAllAmounts) "Show all amounts" else "Hide all amounts",
+                        tint = if (hideAllAmounts) AppColors.Expense else AppColors.Teal
+                    )
+                }
                 Box {
                     IconButton(onClick = { showSortMenu = true }) {
                         Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Sort transactions")
@@ -169,12 +182,11 @@ fun TransactionsScreen(
                 }
             }
 
-            // Unified Filter Chips (Income / Expense / Transfer / Lent & Borrow / Collections)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // Filter Tier 1: Primary Type Selector (wrapped FlowRow — zero horizontal scroll)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 ColorfulBorderOptionChip(
                     label = strings.filterAll,
@@ -208,6 +220,9 @@ fun TransactionsScreen(
                             } else {
                                 onUnifiedFilter(uf)
                                 onTypeFilter(type)
+                                if (type == TransactionType.TRANSFER) {
+                                    onCategoryFilter(null)
+                                }
                             }
                         }
                     )
@@ -219,6 +234,7 @@ fun TransactionsScreen(
                     onClick = {
                         val next = if (state.unifiedFilter == UnifiedFilter.LENT_BORROW) UnifiedFilter.ALL else UnifiedFilter.LENT_BORROW
                         onUnifiedFilter(next)
+                        if (next != UnifiedFilter.ALL) onCategoryFilter(null)
                     }
                 )
                 ColorfulBorderOptionChip(
@@ -228,77 +244,97 @@ fun TransactionsScreen(
                     onClick = {
                         val next = if (state.unifiedFilter == UnifiedFilter.COLLECTIONS) UnifiedFilter.ALL else UnifiedFilter.COLLECTIONS
                         onUnifiedFilter(next)
+                        if (next != UnifiedFilter.ALL) onCategoryFilter(null)
                     }
                 )
+            }
 
-                // Account Filter with Bank Logo
+            // Filter Tier 2: Contextual Sub-Filters based on Tier 1 (wrapped FlowRow — zero horizontal scroll)
+            val showCategoryFilter = state.unifiedFilter == UnifiedFilter.ALL ||
+                state.unifiedFilter == UnifiedFilter.INCOME ||
+                state.unifiedFilter == UnifiedFilter.EXPENSE
+            val availableCategories = when (state.unifiedFilter) {
+                UnifiedFilter.INCOME -> state.categories.filter { it.type == TransactionType.INCOME }
+                UnifiedFilter.EXPENSE -> state.categories.filter { it.type == TransactionType.EXPENSE }
+                else -> state.categories
+            }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
                 val selectedAccFilter = state.query.accountId?.let { accMap[it] }
-                ColorfulBorderOptionChip(
-                    label = selectedAccFilter?.accountName ?: "Account",
-                    selected = state.query.accountId != null,
-                    accent = selectedAccFilter?.let { Color(it.accountColor) } ?: AppColors.Teal,
-                    onClick = { showAccountMenu = true },
-                    leadingContent = {
-                        if (selectedAccFilter != null) {
-                            BankLogoBadge(
-                                bankCode = selectedAccFilter.bankCode,
-                                accountName = selectedAccFilter.accountName,
-                                accountType = selectedAccFilter.accountType,
-                                fallbackColor = selectedAccFilter.accountColor,
-                                cashIconKey = selectedAccFilter.accountIcon,
-                                size = 18.dp
-                            )
-                        } else {
-                            Icon(
-                                Icons.Rounded.FilterList,
-                                contentDescription = null,
-                                tint = AppColors.Teal,
-                                modifier = Modifier.size(16.dp)
+                Box {
+                    ColorfulBorderOptionChip(
+                        label = selectedAccFilter?.accountName ?: "Bank / Cash",
+                        selected = state.query.accountId != null,
+                        accent = selectedAccFilter?.let { Color(it.accountColor) } ?: AppColors.Teal,
+                        onClick = { showAccountMenu = true },
+                        leadingContent = {
+                            if (selectedAccFilter != null) {
+                                BankLogoBadge(
+                                    bankCode = selectedAccFilter.bankCode,
+                                    accountName = selectedAccFilter.accountName,
+                                    accountType = selectedAccFilter.accountType,
+                                    fallbackColor = selectedAccFilter.accountColor,
+                                    cashIconKey = selectedAccFilter.accountIcon,
+                                    size = 18.dp
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Rounded.FilterList,
+                                    contentDescription = null,
+                                    tint = AppColors.Teal,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    )
+                    DropdownMenu(expanded = showAccountMenu, onDismissRequest = { showAccountMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("All Accounts") },
+                            onClick = { onAccountFilter(null); showAccountMenu = false }
+                        )
+                        state.accounts.forEach { acc ->
+                            DropdownMenuItem(
+                                leadingIcon = {
+                                    BankLogoBadge(
+                                        bankCode = acc.bankCode,
+                                        accountName = acc.accountName,
+                                        accountType = acc.accountType,
+                                        fallbackColor = acc.accountColor,
+                                        cashIconKey = acc.accountIcon,
+                                        size = 22.dp
+                                    )
+                                },
+                                text = { Text(acc.accountName) },
+                                onClick = { onAccountFilter(acc.accountId); showAccountMenu = false }
                             )
                         }
                     }
-                )
-                DropdownMenu(expanded = showAccountMenu, onDismissRequest = { showAccountMenu = false }) {
-                    DropdownMenuItem(
-                        text = { Text("All Accounts") },
-                        onClick = { onAccountFilter(null); showAccountMenu = false }
-                    )
-                    state.accounts.forEach { acc ->
-                        DropdownMenuItem(
-                            leadingIcon = {
-                                BankLogoBadge(
-                                    bankCode = acc.bankCode,
-                                    accountName = acc.accountName,
-                                    accountType = acc.accountType,
-                                    fallbackColor = acc.accountColor,
-                                    cashIconKey = acc.accountIcon,
-                                    size = 22.dp
-                                )
-                            },
-                            text = { Text(acc.accountName) },
-                            onClick = { onAccountFilter(acc.accountId); showAccountMenu = false }
-                        )
-                    }
                 }
 
-                // Category Filter
-                val selectedCatFilter = state.query.categoryId?.let { catMap[it] }
-                ColorfulBorderOptionChip(
-                    label = selectedCatFilter?.name ?: "Category",
-                    selected = selectedCatFilter != null,
-                    accent = selectedCatFilter?.let { Color(it.color) } ?: Color(0xFF7C3AED),
-                    onClick = { showCategoryMenu = true }
-                )
-                DropdownMenu(expanded = showCategoryMenu, onDismissRequest = { showCategoryMenu = false }) {
-                    DropdownMenuItem(
-                        text = { Text("All Categories") },
-                        onClick = { onCategoryFilter(null); showCategoryMenu = false }
-                    )
-                    state.categories.forEach { cat ->
-                        DropdownMenuItem(
-                            text = { Text("${cat.name} (${cat.type.label})") },
-                            onClick = { onCategoryFilter(cat.categoryId); showCategoryMenu = false }
+                if (showCategoryFilter) {
+                    val selectedCatFilter = state.query.categoryId?.let { catMap[it] }
+                    Box {
+                        ColorfulBorderOptionChip(
+                            label = selectedCatFilter?.name ?: "Category",
+                            selected = selectedCatFilter != null,
+                            accent = selectedCatFilter?.let { Color(it.color) } ?: Color(0xFF7C3AED),
+                            onClick = { showCategoryMenu = true }
                         )
+                        DropdownMenu(expanded = showCategoryMenu, onDismissRequest = { showCategoryMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("All Categories") },
+                                onClick = { onCategoryFilter(null); showCategoryMenu = false }
+                            )
+                            availableCategories.forEach { cat ->
+                                DropdownMenuItem(
+                                    text = { Text("${cat.name} (${cat.type.label})") },
+                                    onClick = { onCategoryFilter(cat.categoryId); showCategoryMenu = false }
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -314,69 +350,6 @@ fun TransactionsScreen(
                 if (hasActiveFilter) {
                     TextButton(onClick = onClearFilters) {
                         Text("Reset")
-                    }
-                }
-            }
-
-            if (state.transactions.isNotEmpty()) {
-                val allHidden = state.transactions.all { it.isAmountHidden }
-                val expList = state.transactions.filter { it.transactionType == TransactionType.EXPENSE }
-                val incList = state.transactions.filter { it.transactionType == TransactionType.INCOME }
-                val allExpHidden = expList.isNotEmpty() && expList.all { it.isAmountHidden }
-                val allIncHidden = incList.isNotEmpty() && incList.all { it.isAmountHidden }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ColorfulBorderOptionChip(
-                        label = if (allHidden) "Show All" else "Hide All",
-                        selected = allHidden,
-                        accent = AppColors.Indigo,
-                        onClick = { onSetAllTransactionsVisibility(null, !allHidden) },
-                        leadingContent = {
-                            Icon(
-                                if (allHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                contentDescription = null,
-                                tint = if (allHidden) Color.White else AppColors.Indigo,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                    )
-                    if (expList.isNotEmpty()) {
-                        ColorfulBorderOptionChip(
-                            label = if (allExpHidden) "Show Expenses" else "Hide Expenses",
-                            selected = allExpHidden,
-                            accent = AppColors.Expense,
-                            onClick = { onSetAllTransactionsVisibility(TransactionType.EXPENSE, !allExpHidden) },
-                            leadingContent = {
-                                Icon(
-                                    if (allExpHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                    contentDescription = null,
-                                    tint = if (allExpHidden) Color.White else AppColors.Expense,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-                        )
-                    }
-                    if (incList.isNotEmpty()) {
-                        ColorfulBorderOptionChip(
-                            label = if (allIncHidden) "Show Incomes" else "Hide Incomes",
-                            selected = allIncHidden,
-                            accent = AppColors.Income,
-                            onClick = { onSetAllTransactionsVisibility(TransactionType.INCOME, !allIncHidden) },
-                            leadingContent = {
-                                Icon(
-                                    if (allIncHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                    contentDescription = null,
-                                    tint = if (allIncHidden) Color.White else AppColors.Income,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-                        )
                     }
                 }
             }
@@ -441,8 +414,8 @@ fun TransactionsScreen(
                                     dateFormat = state.settings.dateFormat,
                                     account = acc,
                                     destinationAccount = destAcc,
-                                    maskBalance = tx.isAmountHidden,
-                                    onToggleMask = { onToggleTransactionVisibility(tx.transactionId) },
+                                    maskBalance = hideAllAmounts,
+                                    onToggleMask = { hideAllAmounts = !hideAllAmounts },
                                     onClick = { onSelectTransaction(tx) }
                                 )
                             }
@@ -458,13 +431,13 @@ fun TransactionsScreen(
                                     badgeColor = accent,
                                     icon = Icons.Rounded.Payments,
                                     subtitle = "${acc?.accountName ?: "Account"} · ${DateTimeUtils.formatDateTime(loan.createdAt, state.settings.dateFormat)}",
-                                    trailingLabel = "Lent & Borrow",
+                                    trailingLabel = "Lend & Borrow",
                                     amountText = "$sign${MoneyFormatter.format(loan.amountMinorUnits, state.settings.currency)}",
                                     amountColor = accent,
                                     currency = state.settings.currency,
                                     account = acc,
-                                    isHidden = loan.isAmountHidden,
-                                    onToggleMask = { onToggleLoanVisibility(loan.loanId) },
+                                    isHidden = hideAllAmounts,
+                                    onToggleMask = { hideAllAmounts = !hideAllAmounts },
                                     onClick = onOpenFriends
                                 )
                             }
@@ -487,8 +460,8 @@ fun TransactionsScreen(
                                     amountColor = accent,
                                     currency = state.settings.currency,
                                     account = acc,
-                                    isHidden = loan.isAmountHidden,
-                                    onToggleMask = { onToggleLoanVisibility(loan.loanId) },
+                                    isHidden = hideAllAmounts,
+                                    onToggleMask = { hideAllAmounts = !hideAllAmounts },
                                     onClick = onOpenFriends
                                 )
                             }
@@ -509,8 +482,8 @@ fun TransactionsScreen(
                                     amountColor = AppColors.Income,
                                     currency = state.settings.currency,
                                     account = acc,
-                                    isHidden = entry.isAmountHidden,
-                                    onToggleMask = onToggleMessVisibility,
+                                    isHidden = hideAllAmounts,
+                                    onToggleMask = { hideAllAmounts = !hideAllAmounts },
                                     onClick = onOpenMess
                                 )
                             }

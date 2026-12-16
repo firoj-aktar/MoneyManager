@@ -74,6 +74,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -81,6 +82,7 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.dialog
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.moneymanager.app.core.common.DateTimeUtils
@@ -491,13 +493,14 @@ fun MoneyManagerNavHost() {
                         )
                     }
 
-                    composable(
+                    dialog(
                         route = AppRoutes.ADD_TRANSACTION,
                         arguments = listOf(
                             navArgument("type") { type = NavType.StringType; defaultValue = "EXPENSE" },
                             navArgument("txId") { type = NavType.StringType; defaultValue = "" },
                             navArgument("accountId") { type = NavType.StringType; defaultValue = "" }
-                        )
+                        ),
+                        dialogProperties = DialogProperties(usePlatformDefaultWidth = false)
                     ) { entry ->
                         val vm: TransactionsViewModel = hiltViewModel()
                         val uiState by vm.uiState.collectAsStateWithLifecycle()
@@ -538,6 +541,7 @@ fun MoneyManagerNavHost() {
                             onReminderTimeChange = vm::onFormReminderTimeChange,
                             onReminderNoteChange = vm::onFormReminderNoteChange,
                             onSave = { vm.submitForm { navController.popBackStack() } },
+                            onClose = { navController.popBackStack() },
                             onCreateAccountShortcut = { navController.navigate(AppRoutes.ACCOUNTS) }
                         )
                     }

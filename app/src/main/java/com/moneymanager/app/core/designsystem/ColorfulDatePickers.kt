@@ -373,7 +373,7 @@ fun ColorfulDateRangePickerDialog(
                             }
                         }
                         Text(
-                            "${DateTimeUtils.formatDate(startDate, dateFormat)}  â†’  ${DateTimeUtils.formatDate(endDate, dateFormat)}",
+                            "${DateTimeUtils.formatDate(startDate, dateFormat)}  →  ${DateTimeUtils.formatDate(endDate, dateFormat)}",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
@@ -689,7 +689,7 @@ fun ColorfulDateFieldCard(
 }
 
 /**
- * Interactive colorful calendar grid picker for recurring day-of-month (1â€“28),
+ * Interactive colorful calendar grid picker for recurring day-of-month (1–28),
  * eliminating manual typing for monthly auto-deposit dates.
  */
 @Composable

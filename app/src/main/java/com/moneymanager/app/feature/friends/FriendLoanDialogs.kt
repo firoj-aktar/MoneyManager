@@ -1,5 +1,6 @@
 package com.moneymanager.app.feature.friends
 
+import android.app.TimePickerDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.PersonSearch
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material3.Button
@@ -55,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -111,11 +114,18 @@ fun AddEditFriendLoanDialog(
     var notes by remember { mutableStateOf(existing?.notes ?: "") }
     var autoSmsEnabled by remember { mutableStateOf(existing?.autoSmsEnabled ?: false) }
     var reminderDaysInput by remember { mutableStateOf((existing?.reminderAfterDays ?: 7).toString()) }
+    var autoSmsTimes by remember {
+        mutableStateOf(
+            existing?.autoSmsTimes?.takeIf { it.isNotEmpty() }?.take(6) ?: listOf("09:00")
+        )
+    }
     var customSms by remember { mutableStateOf(existing?.customSmsMessage ?: "") }
     var sendSmsNow by remember { mutableStateOf(false) }
     var setPhoneNotification by remember { mutableStateOf(existing?.loanType == FriendLoanType.BORROWED || existing == null) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showReminderDatePicker by remember { mutableStateOf(false) }
+    var showSendNowConfirm by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
     LaunchedEffect(pickedContact) {
         if (pickedContact != null) {
@@ -150,30 +160,35 @@ fun AddEditFriendLoanDialog(
     }
 
     CompactInteractiveDialog(
-        title = if (existing == null) "Add Lent / Borrow" else "Edit Lent / Borrow",
+        title = if (existing == null) "Add Lend / Borrow" else "Edit Lend / Borrow",
         onDismiss = onDismiss,
         headerGradientColors = headerGradient,
         confirmButton = {
             Button(
                 onClick = {
-                    onSave(
-                        FriendLoanFormInput(
-                            existingId = existing?.loanId,
-                            loanType = loanType,
-                            friendName = friendName,
-                            phoneNumber = phoneNumber,
-                            isFromContacts = isFromContacts,
-                            amountInput = amountInput,
-                            accountId = accountId,
-                            loanDate = loanDate,
-                            notes = notes,
-                            autoSmsEnabled = autoSmsEnabled && hasPhone,
-                            reminderAfterDaysInput = reminderDays.toString(),
-                            customSmsMessage = customSms,
-                            sendSmsNow = sendSmsNow && hasPhone,
-                            setPhoneNotification = setPhoneNotification
+                    if (sendSmsNow && hasPhone) {
+                        showSendNowConfirm = true
+                    } else {
+                        onSave(
+                            FriendLoanFormInput(
+                                existingId = existing?.loanId,
+                                loanType = loanType,
+                                friendName = friendName,
+                                phoneNumber = phoneNumber,
+                                isFromContacts = isFromContacts,
+                                amountInput = amountInput,
+                                accountId = accountId,
+                                loanDate = loanDate,
+                                notes = notes,
+                                autoSmsEnabled = autoSmsEnabled && hasPhone,
+                                reminderAfterDaysInput = reminderDays.toString(),
+                                autoSmsTimes = autoSmsTimes,
+                                customSmsMessage = customSms,
+                                sendSmsNow = false,
+                                setPhoneNotification = setPhoneNotification
+                            )
                         )
-                    )
+                    }
                 },
                 enabled = canSave,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
@@ -264,7 +279,7 @@ fun AddEditFriendLoanDialog(
                     phoneNumber = it
                     isFromContacts = false
                 },
-                label = { Text("Phone Number (optional Â· needed for SMS)") },
+                label = { Text("Phone Number (optional · needed for SMS)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -399,6 +414,97 @@ fun AddEditFriendLoanDialog(
                             accent = AppColors.Teal,
                             onClick = { showReminderDatePicker = true }
                         )
+                        Text(
+                            "Times per day on reminder date",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            val defaultSlotPool = listOf("09:00", "12:00", "15:00", "18:00", "20:00", "21:30")
+                            listOf(1, 2, 3, 4, 5, 6).forEach { count ->
+                                val countAccent = when (count) {
+                                    1 -> AppColors.Teal
+                                    2 -> Color(0xFF0284C7)
+                                    3 -> AppColors.Indigo
+                                    4 -> Color(0xFF7C3AED)
+                                    5 -> Color(0xFFD97706)
+                                    else -> AppColors.Rose
+                                }
+                                ColorfulBorderOptionChip(
+                                    label = "${count}x",
+                                    selected = autoSmsTimes.size == count,
+                                    accent = countAccent,
+                                    onClick = {
+                                        autoSmsTimes = if (count <= autoSmsTimes.size) {
+                                            autoSmsTimes.take(count)
+                                        } else {
+                                            val next = autoSmsTimes.toMutableList()
+                                            for (candidate in defaultSlotPool) {
+                                                if (next.size >= count) break
+                                                if (candidate !in next) next.add(candidate)
+                                            }
+                                            next.sorted()
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                        Text(
+                            "Exact SMS time slots (tap any time to change)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            autoSmsTimes.forEachIndexed { idx, slot ->
+                                val parts = slot.split(":")
+                                val hh = parts.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 23) ?: 9
+                                val mm = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 59) ?: 0
+                                val amPm = if (hh < 12) "AM" else "PM"
+                                val h12 = when {
+                                    hh == 0 -> 12
+                                    hh > 12 -> hh - 12
+                                    else -> hh
+                                }
+                                val displayLabel = "$h12:${mm.toString().padStart(2, '0')} $amPm"
+                                ColorfulBorderOptionChip(
+                                    label = displayLabel,
+                                    selected = true,
+                                    accent = AppColors.Indigo,
+                                    showCheckWhenSelected = false,
+                                    leadingContent = {
+                                        Icon(
+                                            Icons.Rounded.Schedule,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        TimePickerDialog(
+                                            context,
+                                            { _, pickedHour, pickedMinute ->
+                                                val formatted = "${pickedHour.toString().padStart(2, '0')}:${pickedMinute.toString().padStart(2, '0')}"
+                                                autoSmsTimes = autoSmsTimes.toMutableList().apply {
+                                                    set(idx, formatted)
+                                                }.distinct().sorted().ifEmpty { listOf(formatted) }
+                                            },
+                                            hh,
+                                            mm,
+                                            false
+                                        ).show()
+                                    }
+                                )
+                            }
+                        }
                     }
 
                     Row(
@@ -530,6 +636,70 @@ fun AddEditFriendLoanDialog(
             }
         )
     }
+
+    if (showSendNowConfirm) {
+        val previewMsg = customSms.trim().ifBlank { defaultPreviewMessage }
+        CompactInteractiveDialog(
+            title = "Confirm SMS Before Sending",
+            onDismiss = { showSendNowConfirm = false },
+            headerGradientColors = AppColors.HeaderGradient,
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showSendNowConfirm = false
+                        onSave(
+                            FriendLoanFormInput(
+                                existingId = existing?.loanId,
+                                loanType = loanType,
+                                friendName = friendName,
+                                phoneNumber = phoneNumber,
+                                isFromContacts = isFromContacts,
+                                amountInput = amountInput,
+                                accountId = accountId,
+                                loanDate = loanDate,
+                                notes = notes,
+                                autoSmsEnabled = autoSmsEnabled && hasPhone,
+                                reminderAfterDaysInput = reminderDays.toString(),
+                                autoSmsTimes = autoSmsTimes,
+                                customSmsMessage = previewMsg,
+                                sendSmsNow = true,
+                                setPhoneNotification = setPhoneNotification
+                            )
+                        )
+                    },
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                    modifier = Modifier.heightIn(min = 36.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.Income)
+                ) { Text("Save & Send SMS", style = MaterialTheme.typography.labelMedium) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showSendNowConfirm = false },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.heightIn(min = 36.dp)
+                ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "To: ${friendName.trim()} ($phoneNumber)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = AppColors.Teal.copy(alpha = 0.09f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = previewMsg,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -618,7 +788,7 @@ fun ContactPickerDialog(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(entry.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(
-                                        if (entry.label.isNotBlank()) "${entry.phoneNumber} Â· ${entry.label}" else entry.phoneNumber,
+                                        if (entry.label.isNotBlank()) "${entry.phoneNumber} · ${entry.label}" else entry.phoneNumber,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )

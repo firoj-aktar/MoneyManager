@@ -53,6 +53,7 @@ data class FriendLoanFormInput(
     val notes: String = "",
     val autoSmsEnabled: Boolean = true,
     val reminderAfterDaysInput: String = "7",
+    val autoSmsTimes: List<String> = listOf("09:00"),
     val customSmsMessage: String = "",
     val sendSmsNow: Boolean = false,
     val setPhoneNotification: Boolean = false
@@ -200,7 +201,8 @@ class FriendsViewModel @Inject constructor(
                     autoSmsEnabled = input.autoSmsEnabled,
                     reminderAfterDays = days,
                     customSmsMessage = customMsg,
-                    sendSmsNow = input.sendSmsNow
+                    sendSmsNow = input.sendSmsNow,
+                    autoSmsTimes = input.autoSmsTimes
                 )
             } else {
                 financeRepository.updateFriendLoan(
@@ -215,13 +217,19 @@ class FriendsViewModel @Inject constructor(
                     notes = input.notes,
                     autoSmsEnabled = input.autoSmsEnabled,
                     reminderAfterDays = days,
-                    customSmsMessage = customMsg
+                    customSmsMessage = customMsg,
+                    autoSmsTimes = input.autoSmsTimes
                 )
             }
 
             result.onSuccess { loan ->
                 if (loan.autoSmsEnabled && loan.reminderDate != null && !loan.isSettled) {
-                    FriendReminderSmsWorker.scheduleForDueDate(appContext, loan.loanId, loan.reminderDate)
+                    FriendReminderSmsWorker.scheduleForDueDate(
+                        appContext,
+                        loan.loanId,
+                        loan.reminderDate,
+                        loan.autoSmsTimes
+                    )
                 } else {
                     FriendReminderSmsWorker.cancelForLoan(appContext, loan.loanId)
                 }
@@ -252,7 +260,7 @@ class FriendsViewModel @Inject constructor(
                     }
                     input.sendSmsNow && loan.lastSmsError != null -> " · SMS failed: ${loan.lastSmsError}"
                     loan.autoSmsEnabled && loan.reminderDate != null ->
-                        " · Auto-SMS set for ${DateTimeUtils.formatDate(loan.reminderDate, uiState.value.settings.dateFormat)}"
+                        " · Auto-SMS set for ${DateTimeUtils.formatDate(loan.reminderDate, uiState.value.settings.dateFormat)} (${loan.autoSmsTimes.size}x/day)"
                     else -> ""
                 }
                 postFeedback(

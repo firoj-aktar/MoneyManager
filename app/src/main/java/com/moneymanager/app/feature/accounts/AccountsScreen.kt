@@ -153,7 +153,7 @@ fun AccountsScreen(
                             color = Color.White
                         )
                         Text(
-                            "${activeRows.size} active Â· ${deactivatedRows.size} deactivated Â· Separate eye toggle per bank & cash",
+                            "${activeRows.size} active · ${deactivatedRows.size} deactivated · Separate eye toggle per bank & cash",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFF9CB4CE)
                         )

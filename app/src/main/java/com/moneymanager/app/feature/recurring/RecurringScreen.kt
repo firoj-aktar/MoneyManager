@@ -142,7 +142,7 @@ fun RecurringScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            "Due recurring items are queued for review â€” never silently duplicated.",
+                            "Due recurring items are queued for review — never silently duplicated.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.weight(1f)
@@ -182,7 +182,7 @@ fun RecurringScreen(
                             val pAcc = accMap[p.accountId]
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    "Due ${DateTimeUtils.formatDate(p.dueDate, dateFormat)} Â· ",
+                                    "Due ${DateTimeUtils.formatDate(p.dueDate, dateFormat)} · ",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -248,7 +248,7 @@ fun RecurringScreen(
                                     val rAcc = accMap[rule.accountId]
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            "${catMap[rule.categoryId]?.name ?: rule.transactionType.label} Â· ",
+                                            "${catMap[rule.categoryId]?.name ?: rule.transactionType.label} · ",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )

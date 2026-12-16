@@ -207,6 +207,8 @@ data class FriendLoan(
     val autoSmsEnabled: Boolean = false,
     val reminderAfterDays: Int = 7,
     val reminderDate: String? = null, // ISO yyyy-MM-dd (loanDate + reminderAfterDays)
+    val autoSmsTimes: List<String> = listOf("09:00"), // 1..6 distinct 24h HH:mm slots per day
+    val sentSlotKeys: List<String> = emptyList(), // e.g. "2026-12-20_09:00" for strict idempotency
     val customSmsMessage: String? = null,
     val smsStatus: SmsDeliveryStatus = SmsDeliveryStatus.NOT_SENT,
     val smsSendCount: Int = 0,
@@ -228,6 +230,8 @@ data class SmsReminderSchedule(
     val phoneNumber: String,
     val message: String,
     val dueDate: String, // ISO yyyy-MM-dd
+    val sendTimes: List<String> = listOf("09:00"), // 1..6 distinct 24h HH:mm slots per day
+    val sentSlotKeys: List<String> = emptyList(), // e.g. "2026-12-20_09:00"
     val enabled: Boolean = true,
     val sent: Boolean = false,
     val sentAt: String? = null,

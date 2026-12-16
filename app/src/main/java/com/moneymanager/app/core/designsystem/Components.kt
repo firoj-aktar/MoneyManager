@@ -301,7 +301,7 @@ fun LoadingView(modifier: Modifier = Modifier, label: String = "Decrypting local
 
 /**
  * Sleek modal popup with compact header & footer heights and an interactive
- * Deep Navy â†’ Teal tinted header strip that works in both Light and Dark themes.
+ * Deep Navy → Teal tinted header strip that works in both Light and Dark themes.
  */
 @Composable
 fun CompactInteractiveDialog(
@@ -424,19 +424,30 @@ fun InteractiveRadioOption(
     modifier: Modifier = Modifier,
     leadingContent: (@Composable () -> Unit)? = null
 ) {
-    val shape = RoundedCornerShape(12.dp)
-    val bgColor = if (selected) accent.copy(alpha = 0.22f) else accent.copy(alpha = 0.05f)
+    val shape = RoundedCornerShape(13.dp)
     val borderColor = if (selected) accent else accent.copy(alpha = 0.42f)
     Surface(
         onClick = onClick,
         shape = shape,
-        color = bgColor,
+        color = if (selected) Color.Transparent else accent.copy(alpha = 0.05f),
         border = BorderStroke(if (selected) 2.dp else 1.1.dp, borderColor),
         shadowElevation = if (selected) 4.dp else 0.dp,
         modifier = modifier
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
+            modifier = Modifier
+                .then(
+                    if (selected) {
+                        Modifier.background(
+                            Brush.horizontalGradient(
+                                listOf(accent.copy(alpha = 0.28f), accent.copy(alpha = 0.14f))
+                            )
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+                .padding(horizontal = 11.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             HighVisibilityRadioDot(selected = selected, accent = accent)
@@ -460,7 +471,7 @@ fun InteractiveRadioOption(
 /**
  * Dynamic content-width bordered option chip for multi-color selection groups.
  * Border hugs the exact icon/logo + label width (e.g., "Cash" stays compact while "Debit Card" is wider).
- * Selected chips pop with a saturated accent fill, thick border, elevation, and check indicator.
+ * Selected chips pop with a rich gradient fill, luminous border, elevation, and check indicator.
  */
 @Composable
 fun ColorfulBorderOptionChip(
@@ -472,21 +483,34 @@ fun ColorfulBorderOptionChip(
     leadingContent: (@Composable () -> Unit)? = null,
     showCheckWhenSelected: Boolean = true
 ) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(13.dp)
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val unselectedBg = if (isDark) accent.copy(alpha = 0.14f) else accent.copy(alpha = 0.08f)
     val unselectedBorder = if (isDark) accent.copy(alpha = 0.58f) else accent.copy(alpha = 0.45f)
-    val selectedBorder = if (isDark) Color.White.copy(alpha = 0.72f) else accent
+    val selectedBorder = if (isDark) Color.White.copy(alpha = 0.80f) else accent
+    val darkerAccent = Color(
+        red = (accent.red * 0.72f).coerceIn(0f, 1f),
+        green = (accent.green * 0.72f).coerceIn(0f, 1f),
+        blue = (accent.blue * 0.88f).coerceIn(0f, 1f)
+    )
     Surface(
         onClick = onClick,
         shape = shape,
-        color = if (selected) accent else unselectedBg,
+        color = if (selected) Color.Transparent else unselectedBg,
         border = BorderStroke(if (selected) 2.dp else 1.2.dp, if (selected) selectedBorder else unselectedBorder),
-        shadowElevation = if (selected) 5.dp else 0.dp,
+        shadowElevation = if (selected) 6.dp else 0.dp,
         modifier = modifier
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+            modifier = Modifier
+                .then(
+                    if (selected) {
+                        Modifier.background(Brush.horizontalGradient(listOf(accent, darkerAccent)))
+                    } else {
+                        Modifier
+                    }
+                )
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -507,7 +531,7 @@ fun ColorfulBorderOptionChip(
                     modifier = Modifier
                         .size(16.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.24f)),
+                        .background(Color.White.copy(alpha = 0.28f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -877,7 +901,7 @@ fun StatMetricTile(
 /**
  * Premium tactile fintech calculator keypad for exact monetary amount entry.
  * Features a framed tray, elevated digit keys, individually color-coded operator pills
- * (Ã· Violet, Ã— Indigo, âˆ’ Sky Blue, + Teal), coral Clear, amber Backspace, and gradient Equals.
+ * (÷ Violet, × Indigo, − Sky Blue, + Teal), coral Clear, amber Backspace, and gradient Equals.
  */
 @Composable
 fun NumericAmountKeypad(
@@ -987,19 +1011,19 @@ fun NumericAmountKeypad(
                 .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(gap)
         ) {
-            // Row 1: C  Ã·  Ã—  âŒ«
+            // Row 1: C  ÷  ×  ⌫
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 AccentKeyTile("C", clearAccent, fontSize = 18.sp, onClick = onClear, tileModifier = Modifier.weight(1f))
-                AccentKeyTile("Ã·", divAccent, onClick = { onOperator("Ã·") }, tileModifier = Modifier.weight(1f))
-                AccentKeyTile("Ã—", mulAccent, onClick = { onOperator("Ã—") }, tileModifier = Modifier.weight(1f))
+                AccentKeyTile("÷", divAccent, onClick = { onOperator("÷") }, tileModifier = Modifier.weight(1f))
+                AccentKeyTile("×", mulAccent, onClick = { onOperator("×") }, tileModifier = Modifier.weight(1f))
                 AccentKeyTile("", backAccent, isBackspace = true, onClick = onBackspace, tileModifier = Modifier.weight(1f))
             }
-            // Row 2: 7  8  9  âˆ’
+            // Row 2: 7  8  9  −
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 KeyTile("7", numBg, numText, numBorder, onClick = { onDigit("7") }, tileModifier = Modifier.weight(1f))
                 KeyTile("8", numBg, numText, numBorder, onClick = { onDigit("8") }, tileModifier = Modifier.weight(1f))
                 KeyTile("9", numBg, numText, numBorder, onClick = { onDigit("9") }, tileModifier = Modifier.weight(1f))
-                AccentKeyTile("âˆ’", subAccent, onClick = { onOperator("âˆ’") }, tileModifier = Modifier.weight(1f))
+                AccentKeyTile("−", subAccent, onClick = { onOperator("−") }, tileModifier = Modifier.weight(1f))
             }
             // Row 3: 4  5  6  +
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
@@ -1024,8 +1048,7 @@ fun NumericAmountKeypad(
                         KeyTile("3", numBg, numText, numBorder, onClick = { onDigit("3") }, tileModifier = Modifier.weight(1f))
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                        KeyTile("00", numBg, numText, numBorder, fontSize = 18.sp, onClick = { onDigit("00") }, tileModifier = Modifier.weight(1f))
-                        KeyTile("0", numBg, numText, numBorder, onClick = { onDigit("0") }, tileModifier = Modifier.weight(1f))
+                        KeyTile("0", numBg, numText, numBorder, onClick = { onDigit("0") }, tileModifier = Modifier.weight(2f))
                         KeyTile(".", numBg, numText, numBorder, fontSize = 26.sp, onClick = onDecimal, tileModifier = Modifier.weight(1f))
                     }
                 }
@@ -1057,21 +1080,12 @@ fun NumericAmountKeypad(
                             .background(eqGradient),
                         contentAlignment = Alignment.Center
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = "=",
-                                fontSize = 30.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "CALC",
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White.copy(alpha = 0.88f),
-                                letterSpacing = 0.8.sp
-                            )
-                        }
+                        Text(
+                            text = "=",
+                            fontSize = 34.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White
+                        )
                     }
                 }
             }

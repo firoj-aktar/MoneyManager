@@ -394,7 +394,7 @@ fun MessScreen(
                                         }
                                     }
                                     Text(
-                                        "SMS from Day ${state.config.reminderStartDay} Â· Due Day ${state.config.dueDayOfMonth} Â· ${
+                                        "SMS from Day ${state.config.reminderStartDay} · Due Day ${state.config.dueDayOfMonth} · ${
                                             when (state.config.repeatIntervalDays) {
                                                 0 -> "One-time"
                                                 1 -> "Daily"
@@ -878,7 +878,7 @@ private fun MessMemberCard(
                             Icon(Icons.Rounded.Contacts, contentDescription = null, modifier = Modifier.size(12.dp), tint = AppColors.Teal)
                         }
                         Text(
-                            if (!m.roomOrNote.isNullOrBlank()) "${m.phoneNumber} Â· ${m.roomOrNote}" else m.phoneNumber,
+                            if (!m.roomOrNote.isNullOrBlank()) "${m.phoneNumber} · ${m.roomOrNote}" else m.phoneNumber,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

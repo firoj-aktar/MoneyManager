@@ -271,4 +271,37 @@ class FriendLoanTest {
         assertTrue(finRepo.deleteFriendLoan(loan.loanId).isSuccess)
         assertTrue(finRepo.snapshot.value.friendLoans.none { it.loanId == loan.loanId })
     }
+
+    @Test
+    fun `multiple daily auto-SMS time slots normalize sort deduplicate and persist in schedule`() = runTest {
+        val sms = FakeSmsSender()
+        val (finRepo, storageRepo) = createEnv(sms)
+        finRepo.initializeSecurityState()
+        finRepo.registerAccount("Owner", "9876543266", "pass123".toCharArray()).getOrThrow()
+
+        val bank = finRepo.createAccount("SBI", AccountType.BANK, 500_000L, 0xFF1D4ED8, "account_balance").getOrThrow()
+        val today = LocalDate.now().toString()
+
+        val loan = finRepo.createFriendLoan(
+            loanType = FriendLoanType.LENT,
+            friendName = "Rohan",
+            rawPhoneNumber = "9876588888",
+            isFromContacts = false,
+            amountMinorUnits = 200_000L,
+            accountId = bank.accountId,
+            loanDate = today,
+            notes = "Multi-slot test",
+            autoSmsEnabled = true,
+            reminderAfterDays = 3,
+            customSmsMessage = null,
+            sendSmsNow = false,
+            autoSmsTimes = listOf("18:30", "09:00", "09:00", "14:15", "20:00", "21:00", "22:00", "23:00")
+        ).getOrThrow()
+
+        assertEquals(6, loan.autoSmsTimes.size)
+        assertEquals(listOf("09:00", "14:15", "18:30", "20:00", "21:00", "22:00"), loan.autoSmsTimes)
+        val sched = storageRepo.getSmsSchedules().first { it.loanId == loan.loanId }
+        assertEquals(loan.autoSmsTimes, sched.sendTimes)
+        assertTrue(sched.sentSlotKeys.isEmpty())
+    }
 }

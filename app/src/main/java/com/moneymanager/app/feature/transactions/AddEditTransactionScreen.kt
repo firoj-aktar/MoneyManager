@@ -11,12 +11,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,6 +28,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -31,12 +36,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -47,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -80,6 +85,7 @@ import com.moneymanager.app.core.model.PaymentMethod
 import com.moneymanager.app.core.model.TransactionType
 import java.time.LocalDate
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AddEditTransactionScreen(
     form: AddEditTransactionState,
@@ -109,6 +115,7 @@ fun AddEditTransactionScreen(
     onReminderTimeChange: (String) -> Unit = {},
     onReminderNoteChange: (String) -> Unit = {},
     onSave: () -> Unit,
+    onClose: () -> Unit = {},
     onCreateAccountShortcut: () -> Unit
 ) {
     val context = LocalContext.current
@@ -123,17 +130,61 @@ fun AddEditTransactionScreen(
         categories.filter { it.type == form.type }
     }
     val accent = transactionTypeColor(form.type)
+    val headerGradient = when (form.type) {
+        TransactionType.INCOME -> listOf(Color(0xFF0A5C38), AppColors.Income)
+        TransactionType.EXPENSE -> listOf(Color(0xFF881337), AppColors.Expense)
+        TransactionType.TRANSFER -> listOf(AppColors.DeepNavy, AppColors.Indigo)
+    }
 
-    Scaffold { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+    // Popup Modal Layout with FIXED gradient header & FIXED footer (Save/Update + Close always visible!)
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.background,
+        tonalElevation = 8.dp,
+        shadowElevation = 14.dp,
+        border = BorderStroke(1.2.dp, accent.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .fillMaxHeight(0.92f)
+            .padding(horizontal = 10.dp, vertical = 14.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Fixed Gradient Header
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Brush.horizontalGradient(headerGradient))
+                    .padding(horizontal = 16.dp, vertical = 11.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (form.existingId == null) "Add ${form.type.label}" else "Edit ${form.type.label}",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Save or Close buttons stay pinned at bottom",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.82f)
+                    )
+                }
+                IconButton(onClick = onClose, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White)
+                }
+            }
+
+            // Scrollable Body
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
             // Type selector (dynamic-width colorful bordered chips)
             DynamicWrapExpandableChips(
                 items = TransactionType.entries.toList(),
@@ -550,16 +601,25 @@ fun AddEditTransactionScreen(
                     }
 
                     if (form.setReminder) {
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            listOf(0L to "Today", 1L to "Tomorrow", 3L to "3d", 7L to "7d", 15L to "15d", 30L to "30d").forEach { (days, label) ->
+                            listOf(
+                                Triple(0L, "Today", AppColors.Rose),
+                                Triple(1L, "Tomorrow", Color(0xFFEA580C)),
+                                Triple(3L, "3d", Color(0xFFD97706)),
+                                Triple(7L, "7d", AppColors.Teal),
+                                Triple(15L, "15d", Color(0xFF0284C7)),
+                                Triple(30L, "30d", AppColors.Indigo)
+                            ).forEach { (days, label, chipColor) ->
                                 val iso = LocalDate.now().plusDays(days).toString()
-                                FilterChip(
+                                ColorfulBorderOptionChip(
+                                    label = label,
                                     selected = form.reminderDate == iso,
-                                    onClick = { onReminderDateChange(iso) },
-                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                                    accent = chipColor,
+                                    onClick = { onReminderDateChange(iso) }
                                 )
                             }
                         }
@@ -570,15 +630,22 @@ fun AddEditTransactionScreen(
                             accent = AppColors.Indigo,
                             onClick = { showReminderDatePicker = true }
                         )
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            listOf("09:00" to "9:00 AM", "12:00" to "12:00 PM", "18:00" to "6:00 PM", "20:00" to "8:00 PM").forEach { (tVal, tLbl) ->
-                                FilterChip(
+                            listOf(
+                                Triple("09:00", "9:00 AM", Color(0xFF0284C7)),
+                                Triple("12:00", "12:00 PM", Color(0xFFD97706)),
+                                Triple("18:00", "6:00 PM", Color(0xFF7C3AED)),
+                                Triple("20:00", "8:00 PM", AppColors.Indigo)
+                            ).forEach { (tVal, tLbl, chipColor) ->
+                                ColorfulBorderOptionChip(
+                                    label = tLbl,
                                     selected = form.reminderTime == tVal,
-                                    onClick = { onReminderTimeChange(tVal) },
-                                    label = { Text(tLbl, style = MaterialTheme.typography.labelSmall) }
+                                    accent = chipColor,
+                                    onClick = { onReminderTimeChange(tVal) }
                                 )
                             }
                         }
@@ -601,26 +668,47 @@ fun AddEditTransactionScreen(
                     color = AppColors.Expense
                 )
             }
+            Spacer(Modifier.height(6.dp))
+        }
 
-            Button(
-                onClick = onSave,
-                enabled = !form.isSubmitting && activeAccounts.isNotEmpty(),
-                colors = ButtonDefaults.buttonColors(containerColor = accent),
-                shape = RoundedCornerShape(14.dp),
+            // Fixed Footer (Save/Update + Close always visible without scrolling!)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    when {
-                        form.isSubmitting -> "Saving..."
-                        form.existingId == null -> "Save ${form.type.label}"
-                        else -> "Update ${form.type.label}"
-                    },
-                    style = MaterialTheme.typography.labelLarge
-                )
+                OutlinedButton(
+                    onClick = onClose,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(0.8f)
+                        .heightIn(min = 44.dp)
+                ) {
+                    Text("Close", style = MaterialTheme.typography.labelLarge)
+                }
+                Button(
+                    onClick = onSave,
+                    enabled = !form.isSubmitting && activeAccounts.isNotEmpty(),
+                    colors = ButtonDefaults.buttonColors(containerColor = accent),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1.4f)
+                        .heightIn(min = 44.dp)
+                ) {
+                    Text(
+                        when {
+                            form.isSubmitting -> "Saving..."
+                            form.existingId == null -> "Save ${form.type.label}"
+                            else -> "Update ${form.type.label}"
+                        },
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
             }
-            Spacer(Modifier.height(24.dp))
         }
     }
 

@@ -393,7 +393,7 @@ fun MessSettingsDialog(
                                 color = AppColors.Indigo
                             )
                             Text(
-                                "Manually create only the fields you need â€” auto-builds Member form & Demo Excel",
+                                "Manually create only the fields you need — auto-builds Member form & Demo Excel",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -425,7 +425,7 @@ fun MessSettingsDialog(
                                             fontWeight = FontWeight.SemiBold
                                         )
                                         Text(
-                                            text = "key: ${field.key}" + if (field.required) " Â· Required" else " Â· Optional",
+                                            text = "key: ${field.key}" + if (field.required) " · Required" else " · Optional",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -584,7 +584,7 @@ fun MessSettingsDialog(
                 }
             }
 
-            // Monthly reminder day & due day (calendar day grid pickers â€” zero typing!)
+            // Monthly reminder day & due day (calendar day grid pickers — zero typing!)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(
                     onClick = { showStartDayPicker = true },
@@ -763,7 +763,7 @@ fun ConfirmMarkPaidDialog(
     }
 
     CompactInteractiveDialog(
-        title = "Confirm Payment Â· ${row.member.name}",
+        title = "Confirm Payment · ${row.member.name}",
         onDismiss = onDismiss,
         headerGradientColors = listOf(Color(0xFF0A5C38), AppColors.Income),
         confirmButton = {
@@ -952,7 +952,7 @@ fun SingleMemberSmsDialog(
     }
 
     CompactInteractiveDialog(
-        title = if (isPaidThankYou) "Paid Thank-You SMS Â· ${row.member.name}" else "Reminder SMS Â· ${row.member.name}",
+        title = if (isPaidThankYou) "Paid Thank-You SMS · ${row.member.name}" else "Reminder SMS · ${row.member.name}",
         onDismiss = onDismiss,
         headerGradientColors = if (isPaidThankYou) listOf(Color(0xFF0A5C38), AppColors.Income) else AppColors.HeaderGradient,
         confirmButton = {
@@ -1004,7 +1004,7 @@ fun GroupImportMembersDialog(
     }
 
     CompactInteractiveDialog(
-        title = "Import Excel / CSV Â· $groupName",
+        title = "Import Excel / CSV · $groupName",
         onDismiss = onDismiss,
         headerGradientColors = listOf(AppColors.DeepNavy, AppColors.Teal),
         confirmButton = {
@@ -1048,7 +1048,7 @@ fun GroupImportMembersDialog(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                "Add multiple students / members at once using Excel (.xlsx) or CSV (.csv). Supports English, à¦¬à¦¾à¦‚à¦²à¦¾ & à¤¹à¤¿à¤¨à¥à¤¦à¥€ names.",
+                "Add multiple students / members at once using Excel (.xlsx) or CSV (.csv). Supports English, বাংলা & हिन्दी names.",
                 style = MaterialTheme.typography.bodySmall
             )
 
@@ -1114,21 +1114,21 @@ fun GroupImportMembersDialog(
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            "Ready to Import: ${preview.validMembers.size}   Â·   Duplicates Skipped: ${preview.duplicateCount}   Â·   Errors: ${preview.errors.size}",
+                            "Ready to Import: ${preview.validMembers.size}   ·   Duplicates Skipped: ${preview.duplicateCount}   ·   Errors: ${preview.errors.size}",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = if (preview.validMembers.isNotEmpty()) AppColors.Income else AppColors.Expense
                         )
                         preview.validMembers.take(8).forEach { m ->
                             val dynText = if (m.customFieldValues.isNotEmpty()) {
-                                " Â· " + m.customFieldValues.entries.joinToString(", ") { (k, v) ->
+                                " · " + m.customFieldValues.entries.joinToString(", ") { (k, v) ->
                                     val lbl = customFields.find { it.key == k }?.label ?: k
                                     "$lbl: $v"
                                 }
                             } else ""
-                            val noteText = m.note?.let { " Â· $it" }.orEmpty()
+                            val noteText = m.note?.let { " · $it" }.orEmpty()
                             Text(
-                                "â€¢ ${m.name} (${m.phoneNumber}) â€” ${MoneyFormatter.format(m.amountMinorUnits, currency)}$dynText$noteText",
+                                "• ${m.name} (${m.phoneNumber}) — ${MoneyFormatter.format(m.amountMinorUnits, currency)}$dynText$noteText",
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }

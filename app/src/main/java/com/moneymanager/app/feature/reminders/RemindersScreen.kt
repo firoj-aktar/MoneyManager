@@ -153,7 +153,7 @@ fun RemindersScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("My Payment Reminders", style = MaterialTheme.typography.titleMedium, color = Color.White)
                             Text(
-                                "${state.pendingCount} pending Â· ${state.overdueCount} overdue Â· 100% offline alerts",
+                                "${state.pendingCount} pending · ${state.overdueCount} overdue · 100% offline alerts",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color(0xFFCBD8E8)
                             )
@@ -322,7 +322,7 @@ private fun ReminderRowCard(
                         textDecoration = if (reminder.isDone) TextDecoration.LineThrough else null
                     )
                     Text(
-                        text = "Till ${DateTimeUtils.formatDate(reminder.dueDate, dateFormat)} Â· $timeLabel",
+                        text = "Till ${DateTimeUtils.formatDate(reminder.dueDate, dateFormat)} · $timeLabel",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

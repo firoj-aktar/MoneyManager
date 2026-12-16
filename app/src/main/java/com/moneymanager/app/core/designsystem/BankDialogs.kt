@@ -346,7 +346,7 @@ fun AddEditBankOrCashDialog(
                         if (suggestions.isEmpty()) {
                             item {
                                 Text(
-                                    "Bank not found â€” tick 'Custom bank name' below to add it manually.",
+                                    "Bank not found — tick 'Custom bank name' below to add it manually.",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(8.dp)
@@ -531,7 +531,7 @@ fun AddEditBankOrCashDialog(
                 }
             }
 
-            // Logo accent color picker â€” ONLY shown when adding custom bank name or Cash (disabled for existing bank!)
+            // Logo accent color picker — ONLY shown when adding custom bank name or Cash (disabled for existing bank!)
             if (useCustomBankName || isCashMode) {
                 Text("Logo Color", style = MaterialTheme.typography.labelMedium)
                 Row(
@@ -672,7 +672,7 @@ fun QuickAddAmountDialog(
     val nowLabel = remember { DateTimeUtils.formatDateTime(DateTimeUtils.nowUtcIso()) }
 
     CompactInteractiveDialog(
-        title = "Add Money Â· ${account.accountName}",
+        title = "Add Money · ${account.accountName}",
         onDismiss = onDismiss,
         leadingContent = {
             BankLogoBadge(
@@ -728,7 +728,7 @@ fun QuickAddAmountDialog(
 }
 
 /**
- * Compact interactive transfer modal supporting Bank â†’ Bank, Online â†’ Cash, and Cash â†’ Online.
+ * Compact interactive transfer modal supporting Bank → Bank, Online → Cash, and Cash → Online.
  */
 @Composable
 fun QuickTransferDialog(
@@ -752,9 +752,9 @@ fun QuickTransferDialog(
     val srcAcc = active.find { it.accountId == sourceId }
     val dstAcc = active.find { it.accountId == destId }
     val modeLabel = when {
-        srcAcc?.accountType == AccountType.CASH && dstAcc != null && dstAcc.accountType != AccountType.CASH -> "Cash â†’ Online"
-        srcAcc != null && srcAcc.accountType != AccountType.CASH && dstAcc?.accountType == AccountType.CASH -> "Online â†’ Cash"
-        else -> "Bank â†’ Bank"
+        srcAcc?.accountType == AccountType.CASH && dstAcc != null && dstAcc.accountType != AccountType.CASH -> "Cash → Online"
+        srcAcc != null && srcAcc.accountType != AccountType.CASH && dstAcc?.accountType == AccountType.CASH -> "Online → Cash"
+        else -> "Bank → Bank"
     }
 
     CompactInteractiveDialog(
@@ -797,11 +797,11 @@ fun QuickTransferDialog(
                         val firstOnline = active.firstOrNull { it.accountType != AccountType.CASH }
                         val onlineAccounts = active.filter { it.accountType != AccountType.CASH }
                         if (firstOnline != null && firstCash != null) {
-                            add(Triple("Online â†’ Cash", firstOnline.accountId to firstCash.accountId, Color(0xFFD97706)))
-                            add(Triple("Cash â†’ Online", firstCash.accountId to firstOnline.accountId, AppColors.Income))
+                            add(Triple("Online → Cash", firstOnline.accountId to firstCash.accountId, Color(0xFFD97706)))
+                            add(Triple("Cash → Online", firstCash.accountId to firstOnline.accountId, AppColors.Income))
                         }
                         if (onlineAccounts.size >= 2) {
-                            add(Triple("Bank â†’ Bank", onlineAccounts[0].accountId to onlineAccounts[1].accountId, Color(0xFF4F46E5)))
+                            add(Triple("Bank → Bank", onlineAccounts[0].accountId to onlineAccounts[1].accountId, Color(0xFF4F46E5)))
                         }
                     },
                     horizontalSpacing = 7.dp,
@@ -870,7 +870,7 @@ fun QuickTransferDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
-                    "$modeLabel Â· $nowLabel",
+                    "$modeLabel · $nowLabel",
                     style = MaterialTheme.typography.labelSmall,
                     color = AppColors.Teal
                 )

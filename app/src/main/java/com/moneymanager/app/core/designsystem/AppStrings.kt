@@ -61,7 +61,7 @@ data class AppStrings(
             titleBudgets = "Monthly Budgets",
             titleReports = "Reports & Analytics",
             titleAccounts = "Banks, Wallets & Cash",
-            titleLentBorrow = "Lent & Borrow (People)",
+            titleLentBorrow = "Lend & Borrow (People)",
             titleGroupCollections = "Group Collections",
             titleCategories = "Categories",
             titleGoals = "Savings Goals",
@@ -86,7 +86,7 @@ data class AppStrings(
             filterIncome = "Income",
             filterExpense = "Expense",
             filterTransfer = "Transfer",
-            filterLentBorrow = "Lent & Borrow",
+            filterLentBorrow = "Lend & Borrow",
             filterCollections = "Collections",
             searchPlaceholderTx = "Search name, description, group, bank, phone...",
             noteBengaliInputSupported = "English, বাংলা & हिन्दी typing supported in all fields"

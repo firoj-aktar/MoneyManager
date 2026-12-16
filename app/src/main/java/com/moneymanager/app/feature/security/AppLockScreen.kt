@@ -174,7 +174,7 @@ fun AppLockScreen(
 
             Spacer(Modifier.height(18.dp))
             Text(
-                text = state.errorMessage ?: "Session active Â· Encrypted offline vault",
+                text = state.errorMessage ?: "Session active · Encrypted offline vault",
                 style = MaterialTheme.typography.bodySmall,
                 color = if (state.errorMessage != null) Color(0xFFFF8A8A) else Color(0xFF9FB2CC),
                 textAlign = TextAlign.Center
