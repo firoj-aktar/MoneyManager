@@ -224,7 +224,8 @@ object FinancialCalculator {
     }
 
     /**
-     * Sum of all active account balances.
+     * Sum of all active account balances included in Total Balance.
+     * Accounts with `includeInTotal = false` remain fully usable everywhere while being excluded here.
      */
     fun calculateTotalActiveBalance(
         accounts: List<Account>,
@@ -234,7 +235,7 @@ object FinancialCalculator {
     ): Long {
         var total = 0L
         for (account in accounts) {
-            if (account.isActive) {
+            if (account.isActive && account.includeInTotal) {
                 total = safeAdd(total, calculateAccountBalance(account, allTransactions, friendLoans, messPayments))
             }
         }

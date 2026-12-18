@@ -215,6 +215,12 @@ open class FileManager(
         backupDir.mkdirs()
     }
 
+    fun deleteSubDirectory(relativeSubDir: String): Boolean {
+        val dir = resolveSafe(relativeSubDir)
+        if (!dir.exists()) return true
+        return dir.deleteRecursively()
+    }
+
     fun normalizeRelativePath(relativePath: String): String {
         val cleaned = relativePath.replace('\\', '/').trim().trimStart('/')
         require(cleaned.isNotBlank()) { "Relative path must not be blank." }

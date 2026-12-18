@@ -6,7 +6,10 @@ import androidx.lifecycle.viewModelScope
 import com.moneymanager.app.core.common.DateTimeUtils
 import com.moneymanager.app.core.common.MoneyFormatter
 import com.moneymanager.app.core.data.FinanceRepository
+import com.moneymanager.app.core.data.FriendReminderSmsWorker
 import com.moneymanager.app.core.data.PaymentReminderWorker
+import com.moneymanager.app.core.device.ContactEntry
+import com.moneymanager.app.core.device.ContactsReader
 import com.moneymanager.app.core.domain.AmountExpressionEvaluator
 import com.moneymanager.app.core.domain.MessMessageFormatter
 import com.moneymanager.app.core.domain.TransactionFilterEngine
@@ -16,6 +19,7 @@ import com.moneymanager.app.core.model.AppSettings
 import com.moneymanager.app.core.model.Category
 import com.moneymanager.app.core.model.FriendLoan
 import com.moneymanager.app.core.model.FriendLoanPayment
+import com.moneymanager.app.core.model.FriendLoanType
 import com.moneymanager.app.core.model.MessConfig
 import com.moneymanager.app.core.model.MessMember
 import com.moneymanager.app.core.model.MessPaymentRecord
@@ -103,6 +107,7 @@ sealed class UnifiedLedgerEntry {
 data class TransactionsUiState(
     val isLoaded: Boolean = false,
     val transactions: List<Transaction> = emptyList(),
+    val allTransactions: List<Transaction> = emptyList(),
     val unifiedEntries: List<UnifiedLedgerEntry> = emptyList(),
     val unifiedFilter: UnifiedFilter = UnifiedFilter.ALL,
     val accounts: List<Account> = emptyList(),
@@ -116,7 +121,9 @@ data class TransactionsUiState(
 
 data class AddEditTransactionState(
     val existingId: String? = null,
+    val existingLoanId: String? = null,
     val type: TransactionType = TransactionType.EXPENSE,
+    val loanMode: FriendLoanType? = null,
     val amountInput: String = "",
     val categoryId: String? = null,
     val accountId: String? = null,
@@ -132,6 +139,14 @@ data class AddEditTransactionState(
     val reminderDate: String = LocalDate.now().plusDays(1).toString(),
     val reminderTime: String = "09:00",
     val reminderNote: String = "",
+    val personName: String = "",
+    val phoneNumber: String = "",
+    val isFromContacts: Boolean = false,
+    val autoSmsEnabled: Boolean = false,
+    val reminderAfterDaysInput: String = "7",
+    val autoSmsTimes: List<String> = listOf("09:00"),
+    val contacts: List<ContactEntry> = emptyList(),
+    val isLoadingContacts: Boolean = false,
     val calculatedPreview: String? = null,
     val calcError: String? = null,
     val isSubmitting: Boolean = false,
@@ -186,6 +201,7 @@ class TransactionsViewModel @Inject constructor(
         TransactionsUiState(
             isLoaded = snapshot.isLoaded,
             transactions = filteredRegular,
+            allTransactions = snapshot.transactions,
             unifiedEntries = unified,
             unifiedFilter = unifiedFilter,
             accounts = snapshot.accounts,
@@ -401,9 +417,36 @@ class TransactionsViewModel @Inject constructor(
 
     // --- Add / Edit Form ---
 
-    fun prepareForm(typeParam: String?, txId: String?, accountIdParam: String?) {
+    fun prepareForm(
+        typeParam: String?,
+        txId: String?,
+        accountIdParam: String?,
+        loanIdParam: String? = null
+    ) {
         val snap = financeRepository.snapshot.value
         val activeAccounts = snap.accounts.filter { it.isActive }
+        val existingLoan = loanIdParam?.takeIf { it.isNotBlank() }?.let { id ->
+            snap.friendLoans.find { it.loanId == id }
+        }
+        if (existingLoan != null) {
+            _formState.value = AddEditTransactionState(
+                existingLoanId = existingLoan.loanId,
+                loanMode = existingLoan.loanType,
+                amountInput = MoneyFormatter.minorToEditableString(existingLoan.amountMinorUnits),
+                accountId = existingLoan.accountId,
+                transactionDate = existingLoan.loanDate,
+                notes = existingLoan.notes.orEmpty(),
+                isAmountHidden = existingLoan.isAmountHidden,
+                personName = existingLoan.friendName,
+                phoneNumber = existingLoan.phoneNumber,
+                isFromContacts = existingLoan.isFromContacts,
+                autoSmsEnabled = existingLoan.autoSmsEnabled,
+                reminderAfterDaysInput = existingLoan.reminderAfterDays.toString(),
+                autoSmsTimes = existingLoan.autoSmsTimes.takeIf { it.isNotEmpty() }?.take(6) ?: listOf("09:00")
+            )
+            return
+        }
+
         val existing = txId?.takeIf { it.isNotBlank() }?.let { id ->
             snap.transactions.find { it.transactionId == id }
         }
@@ -424,12 +467,27 @@ class TransactionsViewModel @Inject constructor(
                 isAmountHidden = existing.isAmountHidden
             )
         } else {
-            val initialType = runCatching {
-                TransactionType.valueOf(typeParam ?: "EXPENSE")
-            }.getOrDefault(TransactionType.EXPENSE)
             val defaultAccount = accountIdParam?.takeIf { it.isNotBlank() }
                 ?: snap.settings.defaultAccountId?.takeIf { id -> activeAccounts.any { it.accountId == id } }
                 ?: activeAccounts.firstOrNull()?.accountId
+            val requestedLoanType = when (typeParam?.uppercase()) {
+                "LENT" -> FriendLoanType.LENT
+                "BORROWED" -> FriendLoanType.BORROWED
+                else -> null
+            }
+            if (requestedLoanType != null) {
+                _formState.value = AddEditTransactionState(
+                    loanMode = requestedLoanType,
+                    accountId = defaultAccount,
+                    transactionDate = DateTimeUtils.todayIso(),
+                    isAmountHidden = snap.settings.hideFriendsByDefault
+                )
+                return
+            }
+
+            val initialType = runCatching {
+                TransactionType.valueOf(typeParam ?: "EXPENSE")
+            }.getOrDefault(TransactionType.EXPENSE)
             val defaultDest = activeAccounts.firstOrNull { it.accountId != defaultAccount }?.accountId
             val defaultCat = when (initialType) {
                 TransactionType.INCOME -> snap.settings.defaultIncomeCategoryId
@@ -467,7 +525,7 @@ class TransactionsViewModel @Inject constructor(
             current.destinationAccountId?.takeIf { it != current.accountId }
                 ?: activeAccounts.firstOrNull { it.accountId != current.accountId }?.accountId
         } else null
-        val nextHidden = if (current.existingId == null) {
+        val nextHidden = if (current.existingId == null && current.existingLoanId == null) {
             when (type) {
                 TransactionType.INCOME -> snap.settings.hideIncomeHistoryByDefault
                 TransactionType.EXPENSE -> snap.settings.hideExpenseHistoryByDefault
@@ -476,11 +534,74 @@ class TransactionsViewModel @Inject constructor(
         } else current.isAmountHidden
         _formState.value = current.copy(
             type = type,
+            loanMode = null,
             categoryId = nextCat,
             destinationAccountId = nextDest,
             isAmountHidden = nextHidden,
             errorMessage = null
         )
+    }
+
+    fun onFormLoanModeChange(loanType: FriendLoanType) {
+        val snap = financeRepository.snapshot.value
+        val current = _formState.value
+        val nextHidden = if (current.existingId == null && current.existingLoanId == null) {
+            snap.settings.hideFriendsByDefault
+        } else current.isAmountHidden
+        _formState.value = current.copy(
+            loanMode = loanType,
+            categoryId = null,
+            destinationAccountId = null,
+            isAmountHidden = nextHidden,
+            errorMessage = null
+        )
+    }
+
+    fun onFormPersonNameChange(name: String) {
+        _formState.value = _formState.value.copy(
+            personName = name,
+            isFromContacts = false,
+            errorMessage = null
+        )
+    }
+
+    fun onFormPhoneChange(phone: String) {
+        val clearedAuto = if (phone.isBlank()) false else _formState.value.autoSmsEnabled
+        _formState.value = _formState.value.copy(
+            phoneNumber = phone,
+            isFromContacts = false,
+            autoSmsEnabled = clearedAuto,
+            errorMessage = null
+        )
+    }
+
+    fun onFormPickContact(entry: ContactEntry) {
+        _formState.value = _formState.value.copy(
+            personName = entry.name,
+            phoneNumber = entry.phoneNumber,
+            isFromContacts = true,
+            errorMessage = null
+        )
+    }
+
+    fun onFormAutoSmsEnabledChange(enabled: Boolean) {
+        _formState.value = _formState.value.copy(autoSmsEnabled = enabled)
+    }
+
+    fun onFormReminderDaysChange(days: String) {
+        _formState.value = _formState.value.copy(reminderAfterDaysInput = days)
+    }
+
+    fun onFormAutoSmsTimesChange(times: List<String>) {
+        _formState.value = _formState.value.copy(autoSmsTimes = times.distinct().sorted().take(6).ifEmpty { listOf("09:00") })
+    }
+
+    fun loadContacts(query: String = "") {
+        viewModelScope.launch {
+            _formState.value = _formState.value.copy(isLoadingContacts = true)
+            val list = ContactsReader.searchContacts(appContext, query)
+            _formState.value = _formState.value.copy(contacts = list, isLoadingContacts = false)
+        }
     }
 
     private fun refreshCalcState(amountInput: String): Pair<String?, String?> {
@@ -662,6 +783,34 @@ class TransactionsViewModel @Inject constructor(
         _formState.value = _formState.value.copy(reminderNote = note)
     }
 
+    /**
+     * Pre-fills the Add Transaction popup from a previous matching entry while keeping
+     * every field (amount, category, account, date, description, notes) editable.
+     */
+    fun applySuggestion(tx: Transaction) {
+        val current = _formState.value
+        val activeIds = financeRepository.snapshot.value.accounts.filter { it.isActive }.map { it.accountId }.toSet()
+        val nextAccount = tx.accountId.takeIf { it in activeIds } ?: current.accountId
+        val nextDest = if (tx.transactionType == TransactionType.TRANSFER) {
+            tx.destinationAccountId?.takeIf { it in activeIds && it != nextAccount } ?: current.destinationAccountId
+        } else null
+        _formState.value = current.copy(
+            type = tx.transactionType,
+            amountInput = MoneyFormatter.minorToEditableString(tx.amountMinorUnits),
+            categoryId = tx.categoryId ?: current.categoryId,
+            accountId = nextAccount,
+            destinationAccountId = nextDest,
+            description = tx.description,
+            notes = tx.notes.orEmpty(),
+            tagsInput = tx.tags.joinToString(", "),
+            paymentMethod = tx.paymentMethod,
+            isAmountHidden = tx.isAmountHidden,
+            calculatedPreview = null,
+            calcError = null,
+            errorMessage = null
+        )
+    }
+
     fun submitForm(onSuccess: () -> Unit) {
         val form = _formState.value
         if (form.isSubmitting) return // Prevent duplicate tap submissions
@@ -678,6 +827,100 @@ class TransactionsViewModel @Inject constructor(
         }
         if (form.accountId.isNullOrBlank()) {
             _formState.value = form.copy(errorMessage = "Please select or create an account first.")
+            return
+        }
+
+        val loanMode = form.loanMode
+        if (loanMode != null) {
+            val trimmedName = form.personName.trim()
+            if (trimmedName.isEmpty()) {
+                _formState.value = form.copy(errorMessage = "Enter person name for ${loanMode.shortLabel}.")
+                return
+            }
+            val days = form.reminderAfterDaysInput.toIntOrNull()?.coerceIn(1, 365) ?: 7
+            val hasPhone = form.phoneNumber.isNotBlank()
+            val existingLoan = form.existingLoanId?.let { id ->
+                financeRepository.snapshot.value.friendLoans.find { it.loanId == id }
+            }
+            _formState.value = form.copy(isSubmitting = true, errorMessage = null)
+            viewModelScope.launch {
+                val result = if (form.existingLoanId == null) {
+                    financeRepository.createFriendLoan(
+                        loanType = loanMode,
+                        friendName = trimmedName,
+                        rawPhoneNumber = form.phoneNumber,
+                        isFromContacts = form.isFromContacts,
+                        amountMinorUnits = amountMinor,
+                        accountId = form.accountId,
+                        loanDate = form.transactionDate,
+                        notes = form.notes,
+                        autoSmsEnabled = form.autoSmsEnabled && hasPhone,
+                        reminderAfterDays = days,
+                        customSmsMessage = null,
+                        sendSmsNow = false,
+                        autoSmsTimes = form.autoSmsTimes
+                    )
+                } else {
+                    financeRepository.updateFriendLoan(
+                        loanId = form.existingLoanId,
+                        loanType = loanMode,
+                        friendName = trimmedName,
+                        rawPhoneNumber = form.phoneNumber,
+                        isFromContacts = form.isFromContacts,
+                        amountMinorUnits = amountMinor,
+                        accountId = form.accountId,
+                        loanDate = form.transactionDate,
+                        notes = form.notes,
+                        autoSmsEnabled = form.autoSmsEnabled && hasPhone,
+                        reminderAfterDays = days,
+                        customSmsMessage = existingLoan?.customSmsMessage,
+                        autoSmsTimes = form.autoSmsTimes
+                    )
+                }
+                result.onSuccess { savedLoan ->
+                    if (savedLoan.isAmountHidden != form.isAmountHidden) {
+                        financeRepository.toggleFriendLoanAmountVisibility(savedLoan.loanId)
+                    }
+                    if (savedLoan.autoSmsEnabled && savedLoan.reminderDate != null && !savedLoan.isSettled) {
+                        FriendReminderSmsWorker.scheduleForDueDate(
+                            appContext,
+                            savedLoan.loanId,
+                            savedLoan.reminderDate,
+                            savedLoan.autoSmsTimes
+                        )
+                    } else {
+                        FriendReminderSmsWorker.cancelForLoan(appContext, savedLoan.loanId)
+                    }
+                    var remSuffix = ""
+                    if (form.setReminder) {
+                        val remTitle = if (savedLoan.loanType == FriendLoanType.BORROWED) {
+                            "Repay ${savedLoan.friendName}"
+                        } else {
+                            "Collect from ${savedLoan.friendName}"
+                        }
+                        financeRepository.savePaymentReminder(
+                            title = remTitle,
+                            amountMinorUnits = amountMinor,
+                            dueDate = form.reminderDate,
+                            notifyTime = form.reminderTime,
+                            note = form.reminderNote.ifBlank { form.notes },
+                            linkedType = if (savedLoan.loanType == FriendLoanType.BORROWED) "LOAN_BORROWED" else "LOAN_LENT",
+                            linkedId = savedLoan.loanId
+                        ).onSuccess { rem ->
+                            PaymentReminderWorker.scheduleForReminder(appContext, rem)
+                            remSuffix = " Reminder set!"
+                        }
+                    }
+                    _formState.value = _formState.value.copy(isSubmitting = false, errorMessage = null)
+                    _feedback.value = (if (form.existingLoanId == null) "${loanMode.shortLabel} saved & synced to History." else "${loanMode.shortLabel} updated.") + remSuffix
+                    onSuccess()
+                }.onFailure { err ->
+                    _formState.value = _formState.value.copy(
+                        isSubmitting = false,
+                        errorMessage = err.message ?: "Failed to save ${loanMode.shortLabel} entry."
+                    )
+                }
+            }
             return
         }
 

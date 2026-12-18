@@ -93,7 +93,7 @@ class RemindersViewModel @Inject constructor(
         title: String,
         amountInput: String,
         dueDate: String,
-        notifyTime: String,
+        notifyTimes: List<String>,
         note: String
     ) {
         val amountMinor = if (amountInput.isBlank()) null else MoneyFormatter.parseToMinorUnits(amountInput)
@@ -101,18 +101,33 @@ class RemindersViewModel @Inject constructor(
             _feedback.value = "Enter a valid amount or leave blank."
             return
         }
+        val futureErr = PaymentReminderWorker.validateFutureDateTime(dueDate, notifyTimes)
+        if (futureErr != null) {
+            _feedback.value = futureErr
+            return
+        }
         viewModelScope.launch {
+            val cleanedSlots = notifyTimes
+                .mapNotNull { PaymentReminderWorker.normalizeHHmm(it) }
+                .distinct()
+                .sorted()
+                .take(6)
             financeRepository.savePaymentReminder(
                 existingId = existingId,
                 title = title,
                 amountMinorUnits = amountMinor,
                 dueDate = dueDate,
-                notifyTime = notifyTime,
+                notifyTime = cleanedSlots.first(),
+                notifyTimes = cleanedSlots,
                 note = note,
                 linkedType = "CUSTOM"
             ).onSuccess { saved ->
                 PaymentReminderWorker.scheduleForReminder(appContext, saved)
-                _feedback.value = if (existingId == null) "Notification reminder scheduled." else "Reminder updated."
+                _feedback.value = if (existingId == null) {
+                    "Notification reminder scheduled (${cleanedSlots.size}x/day)."
+                } else {
+                    "Reminder updated (${cleanedSlots.size}x/day)."
+                }
             }.onFailure {
                 _feedback.value = it.message ?: "Could not save reminder."
             }

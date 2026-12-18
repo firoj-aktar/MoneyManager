@@ -79,7 +79,7 @@ class BackupViewModel @Inject constructor(
         confirmPassword: String
     ) {
         enableAutoBackupInternal(password, confirmPassword) {
-            "Downloads/MoneyManagerBackups" to financeRepository.enableDownloadsAutoBackup(
+            SafBackupFolderHelper.ROOT_BACKUP_DISPLAY_PATH to financeRepository.enableDownloadsAutoBackup(
                 backupPassword = password
             )
         }
@@ -159,20 +159,20 @@ class BackupViewModel @Inject constructor(
     fun scanDownloadsForBackups() {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isBusy = true, errorMessage = null, statusMessage = null)
-            val files = SafBackupFolderHelper.findDownloadsMediaStoreBackupFiles(appContext)
+            val files = SafBackupFolderHelper.findAllLocalBackupFilesBestEffort(appContext)
             if (files.isEmpty()) {
                 _uiState.value = _uiState.value.copy(
                     isBusy = false,
                     scannedFiles = emptyList(),
-                    scannedFolderName = "Downloads/MoneyManagerBackups",
-                    errorMessage = "No app-created .mmbak files found via MediaStore in Downloads/MoneyManagerBackups. Use 'Restore from Encrypted Backup' or 'Scan Folder' to pick files from a previous install."
+                    scannedFolderName = SafBackupFolderHelper.ROOT_BACKUP_DISPLAY_PATH,
+                    errorMessage = "No .mmbak backup file found in ${SafBackupFolderHelper.ROOT_BACKUP_DISPLAY_PATH}. Use 'Restore from Encrypted Backup' or 'Scan Folder' to select one manually."
                 )
             } else {
                 _uiState.value = _uiState.value.copy(
                     isBusy = false,
                     scannedFiles = files,
-                    scannedFolderName = "Downloads/MoneyManagerBackups",
-                    statusMessage = "Found ${files.size} backup file(s) in Downloads/MoneyManagerBackups. Select one to restore."
+                    scannedFolderName = SafBackupFolderHelper.ROOT_BACKUP_DISPLAY_PATH,
+                    statusMessage = "Found ${files.size} backup file(s). Select ${SafBackupFolderHelper.DEFAULT_AUTO_BACKUP_FILENAME} to restore."
                 )
             }
         }

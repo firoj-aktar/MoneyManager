@@ -1,7 +1,13 @@
 package com.moneymanager.app.feature.settings
 
+import android.Manifest
+import android.app.TimePickerDialog
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -10,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Backup
@@ -31,8 +39,10 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Security
@@ -65,6 +75,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.moneymanager.app.BuildConfig
+import com.moneymanager.app.core.data.PaymentReminderWorker
 import com.moneymanager.app.core.designsystem.AppColors
 import com.moneymanager.app.core.designsystem.AppTextField
 import com.moneymanager.app.core.designsystem.AppIcons
@@ -77,6 +88,8 @@ import com.moneymanager.app.core.designsystem.InteractiveRadioOption
 import com.moneymanager.app.core.designsystem.LocalAppStrings
 import com.moneymanager.app.core.designsystem.PremiumCard
 import com.moneymanager.app.core.designsystem.highVisibilitySwitchColors
+import com.moneymanager.app.core.device.LocalNotificationHelper
+import com.moneymanager.app.core.device.UserProfileAvatar
 import com.moneymanager.app.core.model.AppLanguage
 import com.moneymanager.app.core.model.AutoLockTimeout
 import com.moneymanager.app.core.model.CurrencyCode
@@ -93,6 +106,9 @@ fun SettingsScreen(
     onOpenGoals: () -> Unit,
     onOpenRecurring: () -> Unit,
     onOpenBackup: () -> Unit,
+    onOpenHelp: () -> Unit = {},
+    onUpdateProfilePhoto: (Uri) -> Unit = {},
+    onRemoveProfilePhoto: () -> Unit = {},
     onSetTheme: (ThemeMode) -> Unit,
     onSetLanguage: (AppLanguage) -> Unit = {},
     onSetCurrency: (CurrencyCode) -> Unit,
@@ -119,6 +135,8 @@ fun SettingsScreen(
     onSetupOrChangePin: (String, String) -> Unit,
     onDisablePin: (String) -> Unit,
     onChangePassword: (String, String, String) -> Unit = { _, _, _ -> },
+    onUpdateProfile: (String, String, String) -> Unit = { _, _, _ -> },
+    onSetDailyExpenseReminder: (Boolean, String) -> Unit = { _, _ -> },
     onLogout: () -> Unit = {},
     onLockNow: () -> Unit,
     onClearAllData: (String) -> Unit,
@@ -137,6 +155,16 @@ fun SettingsScreen(
 
     var dialogMode by remember { mutableStateOf<String?>(null) }
 
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
+    val avatarPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) onUpdateProfilePhoto(uri)
+    }
+
     LaunchedEffect(state.feedbackMessage) {
         state.feedbackMessage?.let {
             snackbarHostState.showSnackbar(it)
@@ -144,29 +172,36 @@ fun SettingsScreen(
         }
     }
 
-    Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
+    Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = { SnackbarHost(snackbarHostState) }
+    ) { padding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // Signed-in Account Card
             state.activeUser?.let { user ->
                 item {
                     GradientHeroCard(
-                        gradientColors = listOf(Color(0xFF0E2949), Color(0xFF3730A3), Color(0xFF0FA9A3))
+                        gradientColors = AppColors.HeroCardGradient
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            IconBadge(
-                                icon = Icons.Rounded.Person,
-                                tint = AppColors.TealLight,
-                                backgroundColor = AppColors.Teal.copy(alpha = 0.25f)
+                            UserProfileAvatar(
+                                displayName = user.displayName,
+                                photoBase64 = state.settings.profilePhotoBase64,
+                                size = 48.dp,
+                                backgroundColor = Color.White,
+                                contentColor = AppColors.Teal,
+                                borderColor = AppColors.TealLight,
+                                onClick = { avatarPickerLauncher.launch("image/*") }
                             )
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -177,8 +212,21 @@ fun SettingsScreen(
                                     color = Color(0xFFCBD8E8)
                                 )
                             }
-                            TextButton(onClick = { dialogMode = "confirm_logout" }) {
-                                Text("Sign Out", color = AppColors.TealLight)
+                            Column(horizontalAlignment = Alignment.End) {
+                                TextButton(
+                                    onClick = { dialogMode = "edit_profile" },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    modifier = Modifier.heightIn(min = 28.dp)
+                                ) {
+                                    Text("Edit Profile", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                                }
+                                TextButton(
+                                    onClick = { dialogMode = "confirm_logout" },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    modifier = Modifier.heightIn(min = 28.dp)
+                                ) {
+                                    Text("Sign Out", color = AppColors.TealLight, style = MaterialTheme.typography.labelSmall)
+                                }
                             }
                         }
                     }
@@ -267,6 +315,48 @@ fun SettingsScreen(
                             defaultCat?.let { AppIcons.byKey(it.icon) } ?: Icons.Rounded.Category,
                             defaultCat?.let { Color(it.color) } ?: AppColors.Expense
                         ) { dialogMode = "default_cat" }
+
+                        val dailyTimeLabel = PaymentReminderWorker.formatTime12h(state.settings.dailyExpenseReminderTime)
+                        SwitchSettingRow(
+                            title = "Daily Expense Reminder",
+                            subtitle = if (state.settings.dailyExpenseReminderEnabled) {
+                                "Every day at $dailyTimeLabel · Tap below to pick time"
+                            } else {
+                                "Off · Reminds you daily to record today's expenses"
+                            },
+                            icon = Icons.Rounded.NotificationsActive,
+                            checked = state.settings.dailyExpenseReminderEnabled,
+                            enabled = true,
+                            tint = AppColors.Indigo,
+                            onCheckedChange = { enable ->
+                                if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    !LocalNotificationHelper.hasNotificationPermission(context)
+                                ) {
+                                    notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                                onSetDailyExpenseReminder(enable, state.settings.dailyExpenseReminderTime)
+                            }
+                        )
+                        if (state.settings.dailyExpenseReminderEnabled) {
+                            NavSettingRow(
+                                title = "Daily Reminder Time",
+                                subtitle = "Currently set to $dailyTimeLabel (tap to open clock)",
+                                icon = Icons.Rounded.NotificationsActive,
+                                tint = AppColors.Teal
+                            ) {
+                                val parsed = PaymentReminderWorker.parseNotifyTime(state.settings.dailyExpenseReminderTime)
+                                TimePickerDialog(
+                                    context,
+                                    { _, h, m ->
+                                        val nextTime = PaymentReminderWorker.formatTime24h(h, m)
+                                        onSetDailyExpenseReminder(true, nextTime)
+                                    },
+                                    parsed.hour,
+                                    parsed.minute,
+                                    false
+                                ).show()
+                            }
+                        }
                     }
                 }
             }
@@ -307,6 +397,12 @@ fun SettingsScreen(
                         if (state.activeUser?.quickPinEnabled == true || state.activeUser?.biometricEnabled == true) {
                             NavSettingRow("Auto-Lock Timeout", state.settings.autoLockTimeout.label, Icons.Rounded.Security, AppColors.Teal) { dialogMode = "autolock" }
                         }
+                        NavSettingRow(
+                            "Edit Name & Mobile Number",
+                            "Update profile without losing any encrypted data",
+                            Icons.Rounded.Edit,
+                            AppColors.Teal
+                        ) { dialogMode = "edit_profile" }
                         NavSettingRow(
                             "Change Account Password",
                             "Re-wraps your private vault encryption key",
@@ -364,6 +460,7 @@ fun SettingsScreen(
             item {
                 PremiumCard(contentPadding = PaddingValues(vertical = 4.dp)) {
                     Column {
+                        NavSettingRow("App Guide & Help", "Point-by-point guide for every feature & search", Icons.AutoMirrored.Rounded.HelpOutline, Color(0xFF2563EB), onOpenHelp)
                         NavSettingRow("Privacy & Security Info", "100% offline · AES-256-GCM · No database", Icons.Rounded.Security, AppColors.Income) { dialogMode = "privacy" }
                         NavSettingRow("About Money Manager", "Version ${BuildConfig.VERSION_NAME}", Icons.Rounded.Info, AppColors.Savings) { dialogMode = "about" }
                         NavSettingRow("Clear All Application Data", "Permanently wipe encrypted files & reset key", Icons.Rounded.DeleteForever, AppColors.Expense) { dialogMode = "clear_all" }
@@ -514,6 +611,99 @@ fun SettingsScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
+            }
+        }
+        "edit_profile" -> {
+            var name by remember { mutableStateOf(state.activeUser?.displayName.orEmpty()) }
+            var phone by remember { mutableStateOf("") }
+            var curPwd by remember { mutableStateOf("") }
+            CompactInteractiveDialog(
+                title = "Edit Profile (Name & Mobile)",
+                onDismiss = { dialogMode = null },
+                confirmButton = {
+                    Button(
+                        onClick = { onUpdateProfile(name, phone, curPwd); dialogMode = null },
+                        enabled = name.isNotBlank() && phone.filter(Char::isDigit).length in 10..15 && curPwd.isNotBlank(),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                        modifier = Modifier.heightIn(min = 36.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
+                    ) { Text("Save Profile", style = MaterialTheme.typography.labelMedium) }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { dialogMode = null },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.heightIn(min = 36.dp)
+                    ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
+                }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        UserProfileAvatar(
+                            displayName = name.ifBlank { state.activeUser?.displayName.orEmpty() },
+                            photoBase64 = state.settings.profilePhotoBase64,
+                            size = 54.dp,
+                            backgroundColor = AppColors.Teal.copy(alpha = 0.14f),
+                            contentColor = AppColors.Teal,
+                            borderColor = AppColors.Teal,
+                            onClick = { avatarPickerLauncher.launch("image/*") }
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            TextButton(
+                                onClick = { avatarPickerLauncher.launch("image/*") },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                modifier = Modifier.heightIn(min = 28.dp)
+                            ) {
+                                Text(
+                                    if (state.settings.profilePhotoBase64 != null) "Change Photo" else "Upload Photo",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = AppColors.Teal
+                                )
+                            }
+                            if (state.settings.profilePhotoBase64 != null) {
+                                TextButton(
+                                    onClick = onRemoveProfilePhoto,
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                    modifier = Modifier.heightIn(min = 28.dp)
+                                ) {
+                                    Text("Remove Photo", style = MaterialTheme.typography.labelSmall, color = AppColors.Expense)
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        "Current mobile is masked (${state.activeUser?.maskedPhone.orEmpty()}) for privacy. Enter your new (or same) mobile number and current password to save. All financial data stays intact.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    AppTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("Display Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    AppTextField(
+                        value = phone,
+                        onValueChange = { phone = it.filter { c -> c.isDigit() || c == '+' || c == ' ' || c == '-' }.take(20) },
+                        label = { Text("New / Confirm Mobile Number (10–15 digits)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    AppTextField(
+                        value = curPwd,
+                        onValueChange = { curPwd = it },
+                        label = { Text("Current Password (to verify)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         }
         "change_pwd" -> {

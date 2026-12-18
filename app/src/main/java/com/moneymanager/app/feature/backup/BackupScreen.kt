@@ -161,7 +161,7 @@ fun BackupScreen(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .padding(padding),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (state.isBusy) {
@@ -183,9 +183,10 @@ fun BackupScreen(
                 }
             }
 
-            // Auto-Backup Folder (Downloads/MoneyManagerBackups — 100% offline SAF)
+            // Auto-Backup Folder (Single lifetime encrypted file in Phone Storage/MoneyManagerBackUps)
             item {
                 val cfg = state.autoBackupConfig
+                val hasRootAccess = SafBackupFolderHelper.hasRootStorageAccess(context)
                 PremiumCard {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(
@@ -204,10 +205,25 @@ fun BackupScreen(
                             )
                         }
                         Text(
-                            "Automatically updates an encrypted .mmbak file after every action (accounts, transactions, budgets, loans, settings) — 100% offline. Use 'Auto-Backup to Downloads' with just a password, or choose a custom folder.",
+                            "Auto-saves your single encrypted backup file whenever you make changes.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (!hasRootAccess && cfg.folderTreeUri.isBlank()) {
+                            Button(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(SafBackupFolderHelper.buildAllFilesAccessIntent(context))
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = AppColors.Warning),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Rounded.FolderOpen, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Allow MoneyManagerBackUps", maxLines = 1)
+                            }
+                        }
                         if (cfg.enabled) {
                             Surface(
                                 color = AppColors.Income.copy(alpha = 0.10f),
@@ -216,11 +232,11 @@ fun BackupScreen(
                             ) {
                                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
-                                        "Destination: ${cfg.folderDisplayName.ifBlank { "Downloads/MoneyManagerBackups" }}",
+                                        "Folder: ${cfg.folderDisplayName.ifBlank { SafBackupFolderHelper.ROOT_BACKUP_DISPLAY_PATH }}",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = AppColors.Income
                                     )
-                                    Text("File: ${cfg.fileName}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("File: ${SafBackupFolderHelper.DEFAULT_AUTO_BACKUP_FILENAME}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     cfg.lastBackupAt?.let {
                                         Text(
                                             "Last saved: ${DateTimeUtils.formatDateTime(it)} (${cfg.lastBackupTxCount} tx)",
@@ -241,10 +257,7 @@ fun BackupScreen(
                                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.Indigo),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text(
-                                    if (cfg.enabled && cfg.useDownloadsMediaStore) "Update Downloads Pwd" else "Auto to Downloads",
-                                    maxLines = 1
-                                )
+                                Text("Password", maxLines = 1)
                             }
                             OutlinedButton(
                                 onClick = {
@@ -253,7 +266,7 @@ fun BackupScreen(
                                 enabled = !state.isBusy,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text(if (cfg.enabled && !cfg.useDownloadsMediaStore) "Change Folder" else "Choose Folder", maxLines = 1)
+                                Text("Folder", maxLines = 1)
                             }
                         }
                         if (cfg.enabled) {
@@ -267,9 +280,9 @@ fun BackupScreen(
                                 }
                                 TextButton(
                                     onClick = { showDisableAutoConfirm = true },
-                                    modifier = Modifier.weight(0.7f)
+                                    modifier = Modifier.weight(0.75f)
                                 ) {
-                                    Text("Turn Off", color = AppColors.Expense)
+                                    Text("Turn Off", color = AppColors.Expense, maxLines = 1)
                                 }
                             }
                         }
@@ -281,7 +294,7 @@ fun BackupScreen(
                             ) {
                                 Icon(Icons.Rounded.Restore, contentDescription = null)
                                 Spacer(Modifier.width(4.dp))
-                                Text("Scan Downloads", maxLines = 1)
+                                Text("Find Backup", maxLines = 1)
                             }
                             OutlinedButton(
                                 onClick = {
@@ -292,7 +305,24 @@ fun BackupScreen(
                             ) {
                                 Icon(Icons.Rounded.FolderOpen, contentDescription = null)
                                 Spacer(Modifier.width(4.dp))
-                                Text("Scan Folder", maxLines = 1)
+                                Text("Browse", maxLines = 1)
+                            }
+                        }
+                        // Simple plain-English legend explaining what each button does
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text("• Password — set or change backup lock password", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("• Folder — choose a custom folder to save backups", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("• Backup Now — update your backup file immediately", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("• Find Backup — check MoneyManagerBackUps to restore", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("• Browse — pick any folder on your phone to restore", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -309,7 +339,7 @@ fun BackupScreen(
                             Text("Encrypted Manual Backup (.mmbak)", style = MaterialTheme.typography.titleMedium)
                         }
                         Text(
-                            "Backups are encrypted with AES-256-GCM and a separate user password using PBKDF2-HMAC-SHA256 (210,000 iterations), independent of your device Keystore. Nothing is ever uploaded automatically.",
+                            "Save a backup file anywhere on your phone, or restore an existing .mmbak file using your backup password.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -415,8 +445,8 @@ fun BackupScreen(
 
     if (showDownloadsAutoBackupDialog) {
         EnableAutoBackupPasswordDialog(
-            title = "Auto-Backup · Downloads",
-            description = "Set a password (min 8 chars) to automatically encrypt and update Downloads/MoneyManagerBackups/money_manager_auto_backup.mmbak after every action. Remember this password to restore after reinstalling.",
+            title = "Backup Password",
+            description = "Set a password (min 8 chars) to protect ${SafBackupFolderHelper.ROOT_BACKUP_DISPLAY_PATH}/${SafBackupFolderHelper.DEFAULT_AUTO_BACKUP_FILENAME}. Remember it to restore later.",
             onDismiss = { showDownloadsAutoBackupDialog = false },
             onConfirm = { pwd, confirm ->
                 showDownloadsAutoBackupDialog = false

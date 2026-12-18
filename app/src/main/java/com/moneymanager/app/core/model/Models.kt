@@ -40,7 +40,8 @@ data class Account(
     val autoDepositEnabled: Boolean = false,
     val autoMonthlyDepositMinorUnits: Long? = null,
     val autoMonthlyDepositDay: Int? = null, // 1..28
-    val lastAutoDepositMonth: String? = null // e.g. "2026-12"
+    val lastAutoDepositMonth: String? = null, // e.g. "2026-12"
+    val includeInTotal: Boolean = true
 )
 
 @Serializable
@@ -166,6 +167,9 @@ data class AppSettings(
     val defaultExpenseCategoryId: String? = "exp_food",
     val defaultIncomeCategoryId: String? = "inc_salary",
     val seededDefaultCategories: Boolean = false,
+    val dailyExpenseReminderEnabled: Boolean = false,
+    val dailyExpenseReminderTime: String = "20:00", // 24h HH:mm; displayed in 12-hour format
+    val profilePhotoBase64: String? = null,
     val schemaVersion: Int = 1,
     val updatedAt: String = ""
 )
@@ -583,14 +587,24 @@ data class PaymentReminder(
     val title: String,
     val amountMinorUnits: Long? = null,
     val dueDate: String, // ISO yyyy-MM-dd
-    val notifyTime: String = "09:00", // 24h HH:mm stored; displayed in 12-hour format
+    val notifyTime: String = "09:00", // Primary 24h HH:mm stored; displayed in 12-hour format
+    val notifyTimes: List<String> = listOf("09:00"), // 1..6 daily clock times (24h HH:mm)
     val note: String? = null,
     val linkedType: String = "CUSTOM", // CUSTOM, EXPENSE, INCOME, TRANSFER, LOAN_BORROWED, LOAN_LENT
     val linkedId: String? = null,
     val isDone: Boolean = false,
-    val notifiedDate: String? = null, // ISO yyyy-MM-dd for strict idempotency
+    val notifiedDate: String? = null, // ISO yyyy-MM-dd for backward compatibility
+    val notifiedSlotKeys: List<String> = emptyList(), // e.g. ["2026-12-20_09:00", "2026-12-20_18:30"]
     val createdAt: String,
     val updatedAt: String
+)
+
+@Serializable
+data class DailyExpenseReminderConfig(
+    val enabled: Boolean = false,
+    val notifyTime: String = "20:00", // 24h HH:mm
+    val lastNotifiedDate: String? = null, // ISO yyyy-MM-dd for strict idempotency
+    val updatedAt: String = ""
 )
 
 /**

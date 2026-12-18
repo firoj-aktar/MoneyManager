@@ -226,6 +226,13 @@ class SecureFileStorage @Inject constructor(
             }
         }
 
+    suspend fun deleteSubDirectory(relativeSubDir: String): Boolean =
+        withContext(dispatchers.io) {
+            mutex.withLock {
+                fileManager.deleteSubDirectory(relativeSubDir)
+            }
+        }
+
     suspend fun wipeAllForAuthenticatedReset() =
         withContext(dispatchers.io) {
             mutex.withLock {

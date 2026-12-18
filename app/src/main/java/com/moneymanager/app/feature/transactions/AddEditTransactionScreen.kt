@@ -1,9 +1,14 @@
 package com.moneymanager.app.feature.transactions
 
 import android.Manifest
+import android.app.TimePickerDialog
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.ContactsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,10 +31,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PersonSearch
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
@@ -48,6 +58,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,13 +66,17 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.moneymanager.app.core.common.DateTimeUtils
+import com.moneymanager.app.core.common.MoneyFormatter
+import com.moneymanager.app.core.data.PaymentReminderWorker
 import com.moneymanager.app.core.designsystem.AppColors
-import com.moneymanager.app.core.designsystem.AppTextField
 import com.moneymanager.app.core.designsystem.AppIcons
+import com.moneymanager.app.core.designsystem.AppTextAreaField
+import com.moneymanager.app.core.designsystem.AppTextField
 import com.moneymanager.app.core.designsystem.BankLogoBadge
 import com.moneymanager.app.core.designsystem.ColorfulBorderOptionChip
 import com.moneymanager.app.core.designsystem.ColorfulDateFieldCard
@@ -75,15 +90,23 @@ import com.moneymanager.app.core.designsystem.paymentMethodAccentColor
 import com.moneymanager.app.core.designsystem.paymentMethodIcon
 import com.moneymanager.app.core.designsystem.tabular
 import com.moneymanager.app.core.designsystem.transactionTypeColor
+import com.moneymanager.app.core.device.ContactEntry
+import com.moneymanager.app.core.device.ContactsReader
 import com.moneymanager.app.core.device.LocalNotificationHelper
+import com.moneymanager.app.core.domain.FriendLoanSmsFormatter
 import com.moneymanager.app.core.model.Account
 import com.moneymanager.app.core.model.AccountType
 import com.moneymanager.app.core.model.Category
 import com.moneymanager.app.core.model.CurrencyCode
 import com.moneymanager.app.core.model.DateFormatPreference
+import com.moneymanager.app.core.model.FriendLoanType
 import com.moneymanager.app.core.model.PaymentMethod
+import com.moneymanager.app.core.model.Transaction
 import com.moneymanager.app.core.model.TransactionType
+import com.moneymanager.app.feature.friends.ContactPickerDialog
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -91,6 +114,7 @@ fun AddEditTransactionScreen(
     form: AddEditTransactionState,
     accounts: List<Account>,
     categories: List<Category>,
+    recentSuggestions: List<Transaction> = emptyList(),
     currency: CurrencyCode,
     dateFormat: DateFormatPreference,
     onTypeChange: (TransactionType) -> Unit,
@@ -114,39 +138,83 @@ fun AddEditTransactionScreen(
     onReminderDateChange: (String) -> Unit = {},
     onReminderTimeChange: (String) -> Unit = {},
     onReminderNoteChange: (String) -> Unit = {},
+    onLoanModeChange: (FriendLoanType) -> Unit = {},
+    onPersonNameChange: (String) -> Unit = {},
+    onPhoneChange: (String) -> Unit = {},
+    onPickContact: (ContactEntry) -> Unit = {},
+    onLoadContacts: (String) -> Unit = {},
+    onAutoSmsEnabledChange: (Boolean) -> Unit = {},
+    onReminderDaysChange: (String) -> Unit = {},
+    onAutoSmsTimesChange: (List<String>) -> Unit = {},
+    onApplySuggestion: (Transaction) -> Unit = {},
     onSave: () -> Unit,
     onClose: () -> Unit = {},
     onCreateAccountShortcut: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var showDatePicker by remember { mutableStateOf(false) }
     var showReminderDatePicker by remember { mutableStateOf(false) }
+    var showLoanSmsDatePicker by remember { mutableStateOf(false) }
+    var showContactSearch by remember { mutableStateOf(false) }
     var maskLiveInput by remember(form.isAmountHidden) { mutableStateOf(false) }
     val notifPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
+    val contactsPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            onLoadContacts("")
+            showContactSearch = true
+        }
+    }
+    val systemPhonePickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.data ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            ContactsReader.readContactFromPhoneUri(context, uri)?.let(onPickContact)
+        }
+    }
     val activeAccounts = remember(accounts) { accounts.filter { it.isActive } }
     val matchingCategories = remember(categories, form.type) {
         categories.filter { it.type == form.type }
     }
-    val accent = transactionTypeColor(form.type)
-    val headerGradient = when (form.type) {
-        TransactionType.INCOME -> listOf(Color(0xFF0A5C38), AppColors.Income)
-        TransactionType.EXPENSE -> listOf(Color(0xFF881337), AppColors.Expense)
-        TransactionType.TRANSFER -> listOf(AppColors.DeepNavy, AppColors.Indigo)
+    val isLoanMode = form.loanMode != null
+    val activeLoanMode = form.loanMode
+    val modeLabel = when (activeLoanMode) {
+        FriendLoanType.LENT -> "Lend"
+        FriendLoanType.BORROWED -> "Borrow"
+        null -> form.type.label
     }
+    val accent = when (activeLoanMode) {
+        FriendLoanType.LENT -> Color(0xFFD97706)
+        FriendLoanType.BORROWED -> Color(0xFF0D9488)
+        null -> transactionTypeColor(form.type)
+    }
+    val headerGradient = when (activeLoanMode) {
+        FriendLoanType.LENT -> listOf(Color(0xFF92400E), Color(0xFFD97706))
+        FriendLoanType.BORROWED -> listOf(Color(0xFF0F766E), Color(0xFF0D9488))
+        null -> when (form.type) {
+            TransactionType.INCOME -> listOf(Color(0xFF064E3B), AppColors.Income)
+            TransactionType.EXPENSE -> listOf(Color(0xFF7F1D1D), AppColors.Expense)
+            TransactionType.TRANSFER -> listOf(AppColors.DeepNavy, AppColors.Transfer)
+        }
+    }
+    val isEditing = form.existingId != null || form.existingLoanId != null
 
-    // Popup Modal Layout with FIXED gradient header & FIXED footer (Save/Update + Close always visible!)
+    // Premium popup modal with FIXED gradient header & FIXED footer
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.background,
         tonalElevation = 8.dp,
-        shadowElevation = 14.dp,
+        shadowElevation = 16.dp,
         border = BorderStroke(1.2.dp, accent.copy(alpha = 0.35f)),
         modifier = Modifier
             .fillMaxWidth()
             .fillMaxHeight(0.92f)
-            .padding(horizontal = 10.dp, vertical = 14.dp)
+            .padding(horizontal = 8.dp, vertical = 12.dp)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Fixed Gradient Header
@@ -160,15 +228,19 @@ fun AddEditTransactionScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (form.existingId == null) "Add ${form.type.label}" else "Edit ${form.type.label}",
+                        text = if (!isEditing) "Add $modeLabel" else "Edit $modeLabel",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
                     )
                     Text(
-                        text = "Save or Close buttons stay pinned at bottom",
+                        text = if (isLoanMode) {
+                            "Synced with Lent & Borrow and History"
+                        } else {
+                            "Smart calculator & instant account sync"
+                        },
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.82f)
+                        color = Color.White.copy(alpha = 0.85f)
                     )
                 }
                 IconButton(onClick = onClose, modifier = Modifier.size(34.dp)) {
@@ -185,21 +257,101 @@ fun AddEditTransactionScreen(
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-            // Type selector (dynamic-width colorful bordered chips)
-            DynamicWrapExpandableChips(
-                items = TransactionType.entries.toList(),
-                initialVisibleCount = TransactionType.entries.size,
-                horizontalSpacing = 8.dp,
-                verticalSpacing = 6.dp,
-                accentColor = accent
-            ) { t ->
-                val selected = form.type == t
-                ColorfulBorderOptionChip(
-                    label = t.label,
-                    selected = selected,
-                    accent = transactionTypeColor(t),
-                    onClick = { onTypeChange(t) }
-                )
+            // Mode selector: Income | Expense | Transfer | Lend | Borrow
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (form.existingLoanId == null) {
+                    TransactionType.entries.forEach { t ->
+                        ColorfulBorderOptionChip(
+                            label = t.label,
+                            selected = !isLoanMode && form.type == t,
+                            accent = transactionTypeColor(t),
+                            onClick = { onTypeChange(t) }
+                        )
+                    }
+                }
+                if (form.existingId == null) {
+                    ColorfulBorderOptionChip(
+                        label = "Lend",
+                        selected = activeLoanMode == FriendLoanType.LENT,
+                        accent = Color(0xFFD97706),
+                        onClick = { onLoanModeChange(FriendLoanType.LENT) }
+                    )
+                    ColorfulBorderOptionChip(
+                        label = "Borrow",
+                        selected = activeLoanMode == FriendLoanType.BORROWED,
+                        accent = Color(0xFF0D9488),
+                        onClick = { onLoanModeChange(FriendLoanType.BORROWED) }
+                    )
+                }
+            }
+
+            // Previous Transaction Suggestions (regular add mode only)
+            if (!isLoanMode && form.existingId == null && recentSuggestions.isNotEmpty()) {
+                val catMap = remember(categories) { categories.associateBy { it.categoryId } }
+                val suggestionsForType = remember(recentSuggestions, form.type) {
+                    recentSuggestions
+                        .filter { it.transactionType == form.type }
+                        .distinctBy {
+                            "${it.description.trim().lowercase()}|${it.categoryId.orEmpty()}|${it.accountId}|${it.amountMinorUnits}"
+                        }
+                        .take(8)
+                }
+                if (suggestionsForType.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Quick Fill from Previous ${form.type.label}s (tap to reuse & edit)",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            suggestionsForType.forEach { tx ->
+                                val cat = tx.categoryId?.let { catMap[it] }
+                                val chipAccent = cat?.let { Color(it.color) } ?: accent
+                                val labelTitle = tx.description.trim().ifBlank { cat?.name ?: form.type.label }
+                                val amtLabel = MoneyFormatter.format(tx.amountMinorUnits, currency, maskBalance = false)
+                                Surface(
+                                    onClick = { onApplySuggestion(tx) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = chipAccent.copy(alpha = 0.11f),
+                                    border = BorderStroke(1.dp, chipAccent.copy(alpha = 0.55f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        if (cat != null) {
+                                            Icon(
+                                                imageVector = AppIcons.byKey(cat.icon),
+                                                contentDescription = null,
+                                                tint = chipAccent,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = "$labelTitle · $amtLabel",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // Amount display + custom fintech calculator keypad
@@ -240,7 +392,7 @@ fun AddEditTransactionScreen(
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
                                     Text(
-                                        text = if (form.calculatedPreview != null) "CALCULATOR LIVE" else form.type.label.uppercase(),
+                                        text = if (form.calculatedPreview != null) "CALCULATOR LIVE" else modeLabel.uppercase(),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = accent,
@@ -326,11 +478,78 @@ fun AddEditTransactionScreen(
                 }
             }
 
+            // Person & Contact Picker fields (shown in Lend / Borrow mode)
+            if (isLoanMode) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val granted = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.READ_CONTACTS
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (granted) {
+                                onLoadContacts("")
+                                showContactSearch = true
+                            } else {
+                                contactsPermLauncher.launch(Manifest.permission.READ_CONTACTS)
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 36.dp)
+                    ) {
+                        Icon(Icons.Rounded.PersonSearch, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Search Contacts", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val intent = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
+                            systemPhonePickerLauncher.launch(intent)
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 36.dp)
+                    ) {
+                        Icon(Icons.Rounded.Contacts, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Phone Picker", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    }
+                }
+                AppTextField(
+                    value = form.personName,
+                    onValueChange = onPersonNameChange,
+                    label = { Text("Person / Contact Name *") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+                AppTextField(
+                    value = form.phoneNumber,
+                    onValueChange = onPhoneChange,
+                    label = { Text("Phone Number (optional · needed for SMS)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+            }
+
             // Account selector (responsive phone-width grid, 2 initial rows + Show More)
             if (activeAccounts.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = if (form.type == TransactionType.TRANSFER) "From Account" else "Account",
+                        text = when {
+                            isLoanMode && activeLoanMode == FriendLoanType.LENT -> "Paid From Account"
+                            isLoanMode && activeLoanMode == FriendLoanType.BORROWED -> "Received Into Account"
+                            form.type == TransactionType.TRANSFER -> "From Account"
+                            else -> "Account"
+                        },
                         style = MaterialTheme.typography.titleSmall
                     )
                     DynamicWrapExpandableChips(
@@ -366,7 +585,7 @@ fun AddEditTransactionScreen(
             }
 
             // Destination account for transfer (responsive grid, 2 initial rows + Show More)
-            if (form.type == TransactionType.TRANSFER && activeAccounts.isNotEmpty()) {
+            if (!isLoanMode && form.type == TransactionType.TRANSFER && activeAccounts.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(text = "To Account", style = MaterialTheme.typography.titleSmall)
                     val destCandidates = activeAccounts.filter { it.accountId != form.accountId }
@@ -407,8 +626,8 @@ fun AddEditTransactionScreen(
                 }
             }
 
-            // Category selector (responsive grid based on phone width, 3 initial rows + Show More)
-            if (form.type != TransactionType.TRANSFER) {
+            // Category selector (regular Income / Expense only)
+            if (!isLoanMode && form.type != TransactionType.TRANSFER) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(text = "Category", style = MaterialTheme.typography.titleSmall)
                     DynamicWrapExpandableChips(
@@ -441,69 +660,192 @@ fun AddEditTransactionScreen(
 
             // Interactive colorful Date Picker card
             ColorfulDateFieldCard(
-                label = "Transaction Date",
+                label = when (activeLoanMode) {
+                    FriendLoanType.LENT -> "Lent Date"
+                    FriendLoanType.BORROWED -> "Borrowed Date"
+                    null -> "Transaction Date"
+                },
                 dateIso = form.transactionDate,
                 dateFormat = dateFormat,
                 accent = accent,
                 onClick = { showDatePicker = true }
             )
 
-            // Payment method (responsive grid, 2 initial rows + Show More)
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(text = "Payment Method", style = MaterialTheme.typography.titleSmall)
-                DynamicWrapExpandableChips(
-                    items = PaymentMethod.entries.toList(),
-                    initialVisibleCount = PaymentMethod.entries.size,
-                    horizontalSpacing = 7.dp,
-                    verticalSpacing = 7.dp,
-                    accentColor = AppColors.Indigo
-                ) { method ->
-                    val selected = form.paymentMethod == method
-                    val methodColor = paymentMethodAccentColor(method)
-                    ColorfulBorderOptionChip(
-                        label = method.label,
-                        selected = selected,
-                        accent = methodColor,
-                        onClick = { onPaymentMethodChange(method) },
-                        leadingContent = {
-                            Icon(
-                                imageVector = paymentMethodIcon(method),
-                                contentDescription = null,
-                                tint = if (selected) Color.White else methodColor,
-                                modifier = Modifier.size(16.dp)
+            // Payment method (regular Income / Expense / Transfer only)
+            if (!isLoanMode) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(text = "Payment Method", style = MaterialTheme.typography.titleSmall)
+                    DynamicWrapExpandableChips(
+                        items = PaymentMethod.entries.toList(),
+                        initialVisibleCount = PaymentMethod.entries.size,
+                        horizontalSpacing = 7.dp,
+                        verticalSpacing = 7.dp,
+                        accentColor = AppColors.Indigo
+                    ) { method ->
+                        val selected = form.paymentMethod == method
+                        val methodColor = paymentMethodAccentColor(method)
+                        ColorfulBorderOptionChip(
+                            label = method.label,
+                            selected = selected,
+                            accent = methodColor,
+                            onClick = { onPaymentMethodChange(method) },
+                            leadingContent = {
+                                Icon(
+                                    imageVector = paymentMethodIcon(method),
+                                    contentDescription = null,
+                                    tint = if (selected) Color.White else methodColor,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        )
+                    }
+                }
+
+                AppTextField(
+                    value = form.description,
+                    onValueChange = onDescriptionChange,
+                    label = { Text("Description") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+            }
+
+            // Optional SIM Auto-SMS controls for Lend / Borrow mode
+            if (isLoanMode) {
+                val hasPhone = form.phoneNumber.isNotBlank()
+                val reminderDays = form.reminderAfterDaysInput.toIntOrNull()?.coerceIn(1, 365) ?: 7
+                val previewSmsDate = FriendLoanSmsFormatter.computeReminderDate(form.transactionDate, reminderDays)
+                PremiumCard(contentPadding = PaddingValues(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Rounded.Sms, contentDescription = null, tint = AppColors.Teal, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Column {
+                                    Text("Auto-SMS Reminder via SIM", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        if (hasPhone) "Sends automatically on due date" else "Add a phone number above to enable",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = form.autoSmsEnabled && hasPhone,
+                                onCheckedChange = { if (hasPhone) onAutoSmsEnabledChange(it) },
+                                enabled = hasPhone,
+                                colors = highVisibilitySwitchColors(AppColors.Teal)
                             )
                         }
-                    )
+                        if (form.autoSmsEnabled && hasPhone) {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(1 to AppColors.Rose, 3 to Color(0xFFEA580C), 7 to AppColors.Teal, 15 to Color(0xFF0284C7), 30 to AppColors.Indigo).forEach { (d, c) ->
+                                    ColorfulBorderOptionChip(
+                                        label = "${d}d",
+                                        selected = reminderDays == d,
+                                        accent = c,
+                                        onClick = { onReminderDaysChange(d.toString()) }
+                                    )
+                                }
+                            }
+                            ColorfulDateFieldCard(
+                                label = "Reminder SMS Date (in $reminderDays days)",
+                                dateIso = previewSmsDate,
+                                dateFormat = dateFormat,
+                                accent = AppColors.Teal,
+                                onClick = { showLoanSmsDatePicker = true }
+                            )
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                val pool = listOf("09:00", "12:00", "15:00", "18:00", "20:00", "21:30")
+                                listOf(1, 2, 3, 4, 5, 6).forEach { count ->
+                                    ColorfulBorderOptionChip(
+                                        label = "${count}x",
+                                        selected = form.autoSmsTimes.size == count,
+                                        accent = accent,
+                                        onClick = {
+                                            val next = if (count <= form.autoSmsTimes.size) {
+                                                form.autoSmsTimes.take(count)
+                                            } else {
+                                                val m = form.autoSmsTimes.toMutableList()
+                                                for (slot in pool) {
+                                                    if (m.size >= count) break
+                                                    if (slot !in m) m.add(slot)
+                                                }
+                                                m
+                                            }
+                                            onAutoSmsTimesChange(next)
+                                        }
+                                    )
+                                }
+                            }
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                form.autoSmsTimes.forEachIndexed { idx, slot ->
+                                    val parsed = PaymentReminderWorker.parseNotifyTime(slot)
+                                    ColorfulBorderOptionChip(
+                                        label = PaymentReminderWorker.formatTime12h(slot),
+                                        selected = true,
+                                        accent = AppColors.Indigo,
+                                        showCheckWhenSelected = false,
+                                        leadingContent = {
+                                            Icon(Icons.Rounded.Schedule, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                        },
+                                        onClick = {
+                                            TimePickerDialog(
+                                                context,
+                                                { _, h, m ->
+                                                    val updated = form.autoSmsTimes.toMutableList().apply {
+                                                        set(idx, PaymentReminderWorker.formatTime24h(h, m))
+                                                    }
+                                                    onAutoSmsTimesChange(updated)
+                                                },
+                                                parsed.hour,
+                                                parsed.minute,
+                                                false
+                                            ).show()
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
-            AppTextField(
-                value = form.description,
-                onValueChange = onDescriptionChange,
-                label = { Text("Description") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
-            )
-
-            AppTextField(
+            AppTextAreaField(
                 value = form.notes,
                 onValueChange = onNotesChange,
-                label = { Text("Notes (optional)") },
-                minLines = 2,
-                maxLines = 4,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
+                label = { Text(if (isLoanMode) "Notes / Reason (optional)" else "Notes (optional)") },
+                initialHeight = 88.dp,
+                modifier = Modifier.fillMaxWidth()
             )
 
-            AppTextField(
-                value = form.tagsInput,
-                onValueChange = onTagsChange,
-                label = { Text("Tags (comma separated, optional)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
-            )
+            if (!isLoanMode) {
+                AppTextField(
+                    value = form.tagsInput,
+                    onValueChange = onTagsChange,
+                    label = { Text("Tags (comma separated, optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+            }
 
             // Single high-visibility Show / Hide amount toggle for history list
             Row(
@@ -529,7 +871,7 @@ fun AddEditTransactionScreen(
                 )
             }
 
-            if (form.type != TransactionType.TRANSFER) {
+            if (!isLoanMode && form.type != TransactionType.TRANSFER) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -630,25 +972,24 @@ fun AddEditTransactionScreen(
                             accent = AppColors.Indigo,
                             onClick = { showReminderDatePicker = true }
                         )
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf(
-                                Triple("09:00", "9:00 AM", Color(0xFF0284C7)),
-                                Triple("12:00", "12:00 PM", Color(0xFFD97706)),
-                                Triple("18:00", "6:00 PM", Color(0xFF7C3AED)),
-                                Triple("20:00", "8:00 PM", AppColors.Indigo)
-                            ).forEach { (tVal, tLbl, chipColor) ->
-                                ColorfulBorderOptionChip(
-                                    label = tLbl,
-                                    selected = form.reminderTime == tVal,
-                                    accent = chipColor,
-                                    onClick = { onReminderTimeChange(tVal) }
-                                )
+                        ColorfulBorderOptionChip(
+                            label = "Alert Time: ${PaymentReminderWorker.formatTime12h(form.reminderTime)} (Tap to pick)",
+                            selected = true,
+                            accent = AppColors.Indigo,
+                            showCheckWhenSelected = false,
+                            onClick = {
+                                val parsed = PaymentReminderWorker.parseNotifyTime(form.reminderTime)
+                                TimePickerDialog(
+                                    context,
+                                    { _, h, m ->
+                                        onReminderTimeChange(PaymentReminderWorker.formatTime24h(h, m))
+                                    },
+                                    parsed.hour,
+                                    parsed.minute,
+                                    false
+                                ).show()
                             }
-                        }
+                        )
                         AppTextField(
                             value = form.reminderNote,
                             onValueChange = onReminderNoteChange,
@@ -694,16 +1035,16 @@ fun AddEditTransactionScreen(
                     onClick = onSave,
                     enabled = !form.isSubmitting && activeAccounts.isNotEmpty(),
                     colors = ButtonDefaults.buttonColors(containerColor = accent),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = androidx.compose.foundation.shape.CircleShape,
                     modifier = Modifier
                         .weight(1.4f)
-                        .heightIn(min = 44.dp)
+                        .heightIn(min = 46.dp)
                 ) {
                     Text(
                         when {
                             form.isSubmitting -> "Saving..."
-                            form.existingId == null -> "Save ${form.type.label}"
-                            else -> "Update ${form.type.label}"
+                            !isEditing -> "Save $modeLabel"
+                            else -> "Update $modeLabel"
                         },
                         style = MaterialTheme.typography.labelLarge
                     )
@@ -714,19 +1055,52 @@ fun AddEditTransactionScreen(
 
     if (showDatePicker) {
         ColorfulDatePickerDialog(
-            title = "Select Transaction Date",
+            title = when (activeLoanMode) {
+                FriendLoanType.LENT -> "Select Lent Date"
+                FriendLoanType.BORROWED -> "Select Borrowed Date"
+                null -> "Select Transaction Date"
+            },
             initialDateIso = form.transactionDate,
             dateFormat = dateFormat,
-            accentGradient = when (form.type) {
-                TransactionType.INCOME -> listOf(Color(0xFF0A5C38), AppColors.Income)
-                TransactionType.EXPENSE -> listOf(Color(0xFF991B1B), AppColors.Expense)
-                TransactionType.TRANSFER -> listOf(AppColors.DeepNavy, AppColors.Indigo)
-            },
+            accentGradient = headerGradient,
             onDismiss = { showDatePicker = false },
             onDateSelected = {
                 onDateChange(it)
                 showDatePicker = false
             }
+        )
+    }
+
+    if (showLoanSmsDatePicker) {
+        val currentDays = form.reminderAfterDaysInput.toIntOrNull()?.coerceIn(1, 365) ?: 7
+        ColorfulDatePickerDialog(
+            title = "Reminder SMS Date",
+            initialDateIso = FriendLoanSmsFormatter.computeReminderDate(form.transactionDate, currentDays),
+            dateFormat = dateFormat,
+            accentGradient = AppColors.HeaderGradient,
+            onDismiss = { showLoanSmsDatePicker = false },
+            onDateSelected = { pickedIso ->
+                val base = DateTimeUtils.parseLocalDate(form.transactionDate)
+                val target = DateTimeUtils.parseLocalDate(pickedIso)
+                if (base != null && target != null) {
+                    val diff = ChronoUnit.DAYS.between(base, target).toInt().coerceIn(1, 365)
+                    onReminderDaysChange(diff.toString())
+                }
+                showLoanSmsDatePicker = false
+            }
+        )
+    }
+
+    if (showContactSearch) {
+        ContactPickerDialog(
+            contacts = form.contacts,
+            isLoading = form.isLoadingContacts,
+            onSearchChange = onLoadContacts,
+            onSelect = { entry ->
+                onPickContact(entry)
+                showContactSearch = false
+            },
+            onDismiss = { showContactSearch = false }
         )
     }
 

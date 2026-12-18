@@ -7,6 +7,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -58,6 +59,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import com.moneymanager.app.core.common.DateTimeUtils
 import com.moneymanager.app.core.common.MoneyFormatter
 import com.moneymanager.app.core.designsystem.AppColors
+import com.moneymanager.app.core.designsystem.AppTextAreaField
 import com.moneymanager.app.core.designsystem.AppTextField
 import com.moneymanager.app.core.designsystem.AppSearchField
 import com.moneymanager.app.core.designsystem.BankLogoBadge
@@ -74,6 +79,7 @@ import com.moneymanager.app.core.designsystem.ColorfulDatePickerDialog
 import com.moneymanager.app.core.designsystem.CompactInteractiveDialog
 import com.moneymanager.app.core.designsystem.DynamicWrapExpandableChips
 import com.moneymanager.app.core.designsystem.InteractiveRadioOption
+import com.moneymanager.app.core.designsystem.tabular
 import com.moneymanager.app.core.designsystem.highVisibilitySwitchColors
 import com.moneymanager.app.core.device.ContactEntry
 import com.moneymanager.app.core.domain.FriendLoanSmsFormatter
@@ -336,11 +342,11 @@ fun AddEditFriendLoanDialog(
                 }
             }
 
-            AppTextField(
+            AppTextAreaField(
                 value = notes,
                 onValueChange = { notes = it },
                 label = { Text("Notes / Reason (optional)") },
-                singleLine = true,
+                initialHeight = 84.dp,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -521,12 +527,12 @@ fun AddEditFriendLoanDialog(
                             Text("Fill / Edit Default", style = MaterialTheme.typography.labelSmall, color = AppColors.Teal)
                         }
                     }
-                    AppTextField(
+                    AppTextAreaField(
                         value = customSms,
                         onValueChange = { customSms = it },
                         label = { Text("Leave blank to auto-send default template") },
-                        placeholder = { Text(defaultPreviewMessage, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                        maxLines = 4,
+                        placeholder = { Text(defaultPreviewMessage, maxLines = 3, overflow = TextOverflow.Ellipsis) },
+                        initialHeight = 112.dp,
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -802,6 +808,45 @@ fun ContactPickerDialog(
     }
 }
 
+/**
+ * Renders bold Compose styling inside in-app SMS previews for amounts, dates,
+ * status labels, and message headers while keeping sent carrier GSM SMS clean plain text.
+ */
+fun buildHighlightedSmsAnnotated(message: String, accentColor: Color = AppColors.Teal): AnnotatedString =
+    buildAnnotatedString {
+        append(message)
+        val headerRegex = Regex(
+            "^(PAYMENT REMINDER \\(LENT\\)|REPAYMENT NOTE \\(BORROWED\\)|ACCOUNT SETTLED \\(LENT\\)|ACCOUNT SETTLED \\(BORROWED\\)|PARTIAL PAYMENT RECEIVED|PARTIAL REPAYMENT SENT)",
+            RegexOption.MULTILINE
+        )
+        headerRegex.findAll(message).forEach { m ->
+            addStyle(SpanStyle(fontWeight = FontWeight.ExtraBold, color = accentColor), m.range.first, m.range.last + 1)
+        }
+        val keyRegex = Regex(
+            "(Total Lent:|Total Borrowed:|Total Received:|Total Repaid:|Total Amount:|Already Paid:|Already Repaid:|Pending Balance:|Pending to Repay:|Remaining Pending:|Due Date:|Payments recorded:|\\bSETTLED\\b|\\bLENT\\b|\\bBORROWED\\b|\\bPENDING\\b|\\bPAID\\b)"
+        )
+        keyRegex.findAll(message).forEach { m ->
+            addStyle(SpanStyle(fontWeight = FontWeight.Bold), m.range.first, m.range.last + 1)
+        }
+        val amountRegex = Regex("(₹|Rs\\.?|\\$|€|£)[\\d,]+(?:\\.\\d{1,2})?")
+        amountRegex.findAll(message).forEach { m ->
+            addStyle(SpanStyle(fontWeight = FontWeight.Bold, color = accentColor), m.range.first, m.range.last + 1)
+        }
+        val dateRegex = Regex("\\b\\d{1,2}\\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\\s+\\d{4}\\b")
+        dateRegex.findAll(message).forEach { m ->
+            addStyle(SpanStyle(fontWeight = FontWeight.Bold), m.range.first, m.range.last + 1)
+        }
+        val footerStart = message.indexOf(FriendLoanSmsFormatter.AUTO_FOOTER)
+        if (footerStart >= 0) {
+            addStyle(
+                SpanStyle(fontWeight = FontWeight.SemiBold, color = Color(0xFF64748B)),
+                footerStart,
+                footerStart + FriendLoanSmsFormatter.AUTO_FOOTER.length
+            )
+        }
+    }
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FriendLoanPaymentDialog(
     loan: FriendLoan,
@@ -813,6 +858,7 @@ fun FriendLoanPaymentDialog(
 ) {
     val remaining = FriendLoanSmsFormatter.remainingAmountMinorUnits(loan)
     var amountInput by remember { mutableStateOf(MoneyFormatter.minorToEditableString(remaining)) }
+    var selectedPct by remember { mutableStateOf<Int?>(100) }
     var accountId by remember {
         mutableStateOf(
             activeAccounts.find { it.accountId == loan.accountId }?.accountId
@@ -823,6 +869,11 @@ fun FriendLoanPaymentDialog(
     var note by remember { mutableStateOf("") }
     var showDatePicker by remember { mutableStateOf(false) }
 
+    val parsedPayMinor = MoneyFormatter.parseToMinorUnits(amountInput)?.coerceAtLeast(0L) ?: 0L
+    val clampedPayMinor = parsedPayMinor.coerceAtMost(remaining)
+    val remainingAfter = (remaining - clampedPayMinor).coerceAtLeast(0L)
+    val willSettle = parsedPayMinor >= remaining && remaining > 0L
+
     val title = if (loan.loanType == FriendLoanType.LENT) {
         "Receive from ${loan.friendName}"
     } else {
@@ -832,14 +883,24 @@ fun FriendLoanPaymentDialog(
     CompactInteractiveDialog(
         title = title,
         onDismiss = onDismiss,
+        headerGradientColors = if (loan.loanType == FriendLoanType.LENT) {
+            listOf(Color(0xFF0A5C38), AppColors.Income)
+        } else {
+            listOf(AppColors.DeepNavy, AppColors.Teal)
+        },
         confirmButton = {
             Button(
                 onClick = { onConfirm(amountInput, accountId, payDate, note) },
-                enabled = amountInput.isNotBlank() && accountId.isNotBlank(),
+                enabled = parsedPayMinor > 0L && parsedPayMinor <= remaining && accountId.isNotBlank(),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                 modifier = Modifier.heightIn(min = 36.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
-            ) { Text("Record Payment", style = MaterialTheme.typography.labelMedium) }
+                colors = ButtonDefaults.buttonColors(containerColor = if (willSettle) AppColors.Income else AppColors.Teal)
+            ) {
+                Text(
+                    if (willSettle) "Settle Full Amount" else "Record Partial Payment",
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
         },
         dismissButton = {
             TextButton(
@@ -850,44 +911,93 @@ fun FriendLoanPaymentDialog(
         }
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                "Remaining: ${MoneyFormatter.format(remaining, currency, maskBalance = false)}",
-                style = MaterialTheme.typography.labelLarge,
-                color = AppColors.Teal
-            )
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = AppColors.Teal.copy(alpha = 0.09f),
+                border = BorderStroke(1.dp, AppColors.Teal.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Paying Now", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            MoneyFormatter.format(clampedPayMinor, currency, maskBalance = false),
+                            style = MaterialTheme.typography.titleSmall.tabular(),
+                            fontWeight = FontWeight.Bold,
+                            color = AppColors.Income
+                        )
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Remaining Later", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            if (willSettle) "${MoneyFormatter.format(0L, currency, maskBalance = false)} (SETTLED)"
+                            else MoneyFormatter.format(remainingAfter, currency, maskBalance = false),
+                            style = MaterialTheme.typography.labelLarge.tabular(),
+                            fontWeight = FontWeight.Bold,
+                            color = if (willSettle) AppColors.Income else AppColors.Warning
+                        )
+                    }
+                }
+            }
+
+            Text("Quick Percentage (or type exact amount below)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(
+                    Triple(25, "25%", Color(0xFF0284C7)),
+                    Triple(50, "50%", Color(0xFFD97706)),
+                    Triple(75, "75%", Color(0xFF7C3AED)),
+                    Triple(100, "100% (Full)", AppColors.Income)
+                ).forEach { (pct, label, chipColor) ->
+                    ColorfulBorderOptionChip(
+                        label = label,
+                        selected = selectedPct == pct,
+                        accent = chipColor,
+                        onClick = {
+                            selectedPct = pct
+                            val partMinor = if (pct == 100) remaining
+                            else ((remaining * pct.toLong()) / 100L).coerceIn(1L, remaining)
+                            amountInput = MoneyFormatter.minorToEditableString(partMinor)
+                        }
+                    )
+                }
+            }
+
             AppTextField(
                 value = amountInput,
-                onValueChange = { amountInput = it },
-                label = { Text("Payment Amount (${currency.symbol})") },
+                onValueChange = {
+                    amountInput = it
+                    selectedPct = null
+                },
+                label = { Text("Payment Amount (${currency.symbol}, max ${MoneyFormatter.format(remaining, currency, maskBalance = false)})") },
+                isError = parsedPayMinor > remaining,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(
-                    selected = false,
-                    onClick = { amountInput = MoneyFormatter.minorToEditableString(remaining) },
-                    label = { Text("Full Remaining") }
-                )
-                FilterChip(
-                    selected = false,
-                    onClick = {
-                        val half = (remaining / 2L).coerceAtLeast(1L)
-                        amountInput = MoneyFormatter.minorToEditableString(half)
-                    },
-                    label = { Text("50%") }
+            if (parsedPayMinor > remaining) {
+                Text(
+                    "Amount cannot exceed remaining balance.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AppColors.Expense
                 )
             }
+
             Text("Bank / Cash Account", style = MaterialTheme.typography.labelMedium)
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 activeAccounts.forEach { acc ->
-                    FilterChip(
+                    ColorfulBorderOptionChip(
+                        label = acc.accountName,
                         selected = acc.accountId == accountId,
-                        onClick = { accountId = acc.accountId },
-                        leadingIcon = {
+                        accent = Color(acc.accountColor),
+                        leadingContent = {
                             BankLogoBadge(
                                 bankCode = acc.bankCode,
                                 accountName = acc.accountName,
@@ -897,7 +1007,7 @@ fun FriendLoanPaymentDialog(
                                 size = 18.dp
                             )
                         },
-                        label = { Text(acc.accountName, maxLines = 1) }
+                        onClick = { accountId = acc.accountId }
                     )
                 }
             }

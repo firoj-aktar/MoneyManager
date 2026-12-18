@@ -11,6 +11,17 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Android 12+ anti-tapjacking defense: hides non-system overlay windows over sensitive screens. -->
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
+    <!-- Optional offline storage permission so the app can create & maintain the single canonical
+         Phone Storage/MoneyManagerBackUps/MoneyManager_Backup.mmbak encrypted backup across reinstalls. -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <application

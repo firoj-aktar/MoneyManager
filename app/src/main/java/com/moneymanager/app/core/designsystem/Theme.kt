@@ -16,18 +16,18 @@ import com.moneymanager.app.core.model.AppLanguage
 import com.moneymanager.app.core.model.ThemeMode
 
 private val LightColorScheme = lightColorScheme(
-    primary = AppColors.DeepNavy,
+    primary = AppColors.Teal,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFDCE6F4),
+    primaryContainer = AppColors.TealContainer,
     onPrimaryContainer = AppColors.DeepNavyDark,
     secondary = AppColors.Teal,
     onSecondary = Color.White,
     secondaryContainer = AppColors.TealContainer,
-    onSecondaryContainer = Color(0xFF0A4D4B),
-    tertiary = AppColors.Savings,
+    onSecondaryContainer = AppColors.DeepNavy,
+    tertiary = AppColors.Emerald,
     onTertiary = Color.White,
-    tertiaryContainer = AppColors.SavingsSoft,
-    onTertiaryContainer = Color(0xFF1A438A),
+    tertiaryContainer = AppColors.IncomeSoft,
+    onTertiaryContainer = Color(0xFF065F46),
     background = AppColors.LightBackground,
     onBackground = AppColors.LightTextPrimary,
     surface = AppColors.LightSurface,
@@ -48,12 +48,12 @@ private val DarkColorScheme = darkColorScheme(
     onPrimaryContainer = Color.White,
     secondary = AppColors.Teal,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFF103F3D),
-    onSecondaryContainer = Color(0xFF9DF2EE),
-    tertiary = AppColors.Savings,
+    secondaryContainer = Color(0xFF2D164A),
+    onSecondaryContainer = Color(0xFFE9D5FF),
+    tertiary = AppColors.Emerald,
     onTertiary = Color.White,
-    tertiaryContainer = Color(0xFF18315A),
-    onTertiaryContainer = Color(0xFFBFD7FF),
+    tertiaryContainer = Color(0xFF0E3B26),
+    onTertiaryContainer = Color(0xFFBBF7D0),
     background = AppColors.DarkBackground,
     onBackground = AppColors.DarkTextPrimary,
     surface = AppColors.DarkSurface,
@@ -85,7 +85,7 @@ fun MoneyManagerTheme(
         SideEffect {
             val window = (view.context as? Activity)?.window ?: return@SideEffect
             @Suppress("DEPRECATION")
-            window.statusBarColor = if (darkTheme) Color(0xFF0B1C33).toArgb() else Color(0xFF0E2949).toArgb()
+            window.statusBarColor = if (darkTheme) Color(0xFF1A0429).toArgb() else Color(0xFF5A0A7A).toArgb()
             @Suppress("DEPRECATION")
             window.navigationBarColor = colorScheme.surface.toArgb()
             WindowCompat.getInsetsController(window, view).apply {

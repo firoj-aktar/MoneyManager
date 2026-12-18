@@ -1,8 +1,12 @@
 package com.moneymanager.app.feature.settings
 
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.moneymanager.app.core.data.FinanceRepository
+import com.moneymanager.app.core.data.PaymentReminderWorker
+import com.moneymanager.app.core.device.ProfilePhotoHelper
 import com.moneymanager.app.core.model.Account
 import com.moneymanager.app.core.model.ActiveUserSession
 import com.moneymanager.app.core.model.AppLanguage
@@ -15,6 +19,7 @@ import com.moneymanager.app.core.model.ThemeMode
 import com.moneymanager.app.core.model.TransactionType
 import com.moneymanager.app.core.security.PinVerifyResult
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +39,7 @@ data class SettingsUiState(
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val financeRepository: FinanceRepository
 ) : ViewModel() {
 
@@ -115,6 +121,72 @@ class SettingsViewModel @Inject constructor(
     fun setScreenCaptureProtection(enabled: Boolean) = updateSetting { it.copy(screenCaptureProtection = enabled) }
     fun setDefaultAccount(accountId: String?) = updateSetting { it.copy(defaultAccountId = accountId) }
     fun setDefaultExpenseCategory(categoryId: String?) = updateSetting { it.copy(defaultExpenseCategoryId = categoryId) }
+
+    fun setDailyExpenseReminder(enabled: Boolean, timeHHmm: String) {
+        val normalizedTime = PaymentReminderWorker.normalizeHHmm(timeHHmm) ?: "20:00"
+        viewModelScope.launch {
+            financeRepository.updateSettings {
+                it.copy(
+                    dailyExpenseReminderEnabled = enabled,
+                    dailyExpenseReminderTime = normalizedTime
+                )
+            }.onSuccess {
+                PaymentReminderWorker.scheduleDailyExpenseReminder(appContext, enabled, normalizedTime)
+                _feedback.value = if (enabled) {
+                    "Daily expense reminder set for ${PaymentReminderWorker.formatTime12h(normalizedTime)}."
+                } else {
+                    "Daily expense reminder turned off."
+                }
+            }.onFailure {
+                _feedback.value = it.message ?: "Failed to update daily reminder."
+            }
+        }
+    }
+
+    fun updateProfilePhoto(uri: Uri) {
+        viewModelScope.launch {
+            ProfilePhotoHelper.loadAndEncodeAvatar(appContext, uri)
+                .onSuccess { b64 ->
+                    financeRepository.updateSettings { it.copy(profilePhotoBase64 = b64) }
+                        .onSuccess { _feedback.value = "Profile photo updated!" }
+                        .onFailure { _feedback.value = it.message ?: "Failed to save profile photo." }
+                }
+                .onFailure { _feedback.value = it.message ?: "Could not load selected image." }
+        }
+    }
+
+    fun removeProfilePhoto() {
+        viewModelScope.launch {
+            financeRepository.updateSettings { it.copy(profilePhotoBase64 = null) }
+                .onSuccess { _feedback.value = "Profile photo removed." }
+                .onFailure { _feedback.value = it.message ?: "Failed to remove photo." }
+        }
+    }
+
+    fun updateProfile(newName: String, newPhone: String, currentPassword: String) {
+        if (newName.isBlank()) {
+            _feedback.value = "Please enter your name."
+            return
+        }
+        if (currentPassword.isBlank()) {
+            _feedback.value = "Enter your current password to save profile changes."
+            return
+        }
+        viewModelScope.launch {
+            val pwd = currentPassword.toCharArray()
+            try {
+                financeRepository.updateUserProfile(newName, newPhone, pwd)
+                    .onSuccess {
+                        _feedback.value = "Profile updated! Name & mobile number saved securely."
+                    }
+                    .onFailure {
+                        _feedback.value = it.message ?: "Failed to update profile."
+                    }
+            } finally {
+                pwd.fill('\u0000')
+            }
+        }
+    }
 
     fun setupOrChangePin(newPin: String, confirmPin: String) {
         if (newPin.length != 4 || !newPin.all { it.isDigit() }) {

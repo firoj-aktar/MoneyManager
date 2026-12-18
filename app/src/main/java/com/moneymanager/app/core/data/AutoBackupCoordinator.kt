@@ -16,9 +16,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Watches committed data changes in [FinanceRepository] and immediately writes an
- * updated AES-256-GCM encrypted `.mmbak` file either to `Downloads/MoneyManagerBackups`
- * (via MediaStore on Android 10+) or to the user's chosen SAF folder.
+ * Watches committed data changes in [FinanceRepository] and immediately updates the
+ * single lifetime AES-256-GCM encrypted backup file at
+ * `Phone Storage/MoneyManagerBackUps/MoneyManager_Backup.mmbak` (outside `Download/`),
+ * or inside the user's chosen SAF folder.
  * Uses `conflate()` + [Mutex] so every action triggers backup immediately while
  * coalescing rapid back-to-back edits into the latest state.
  * 100% offline — zero INTERNET permission, zero cloud uploads.
@@ -89,20 +90,21 @@ class AutoBackupCoordinator @Inject constructor(
         if (cfg.backupPassword.length < 8) {
             return Result.failure(IllegalStateException("Backup password is missing or too short."))
         }
-        if (!cfg.useDownloadsMediaStore && !SafBackupFolderHelper.hasPersistedPermission(appContext, cfg.folderTreeUri)) {
-            val msg = "Folder access permission lost. Please re-select your backup folder."
+        val hasRootAccess = SafBackupFolderHelper.hasRootStorageAccess(appContext)
+        val hasCustomSaf = cfg.folderTreeUri.isNotBlank() &&
+            SafBackupFolderHelper.hasPersistedPermission(appContext, cfg.folderTreeUri)
+        if (!cfg.enabled || (!hasRootAccess && !hasCustomSaf)) {
+            val msg = "Enable storage access for ${SafBackupFolderHelper.ROOT_BACKUP_DISPLAY_PATH} to auto-update ${SafBackupFolderHelper.DEFAULT_AUTO_BACKUP_FILENAME}."
             financeRepository.markAutoBackupResult(0, msg)
             return Result.failure(IllegalStateException(msg))
         }
         val pwdChars = cfg.backupPassword.toCharArray()
-        val targetFileName = cfg.fileName.ifBlank { SafBackupFolderHelper.DEFAULT_AUTO_BACKUP_FILENAME }
+        val targetFileName = SafBackupFolderHelper.DEFAULT_AUTO_BACKUP_FILENAME
         return try {
             val (json, meta) = financeRepository.exportEncryptedBackup(pwdChars, BuildConfig.VERSION_NAME)
-            val writeRes: Result<Unit> = if (cfg.useDownloadsMediaStore) {
-                SafBackupFolderHelper.writeDownloadsMediaStoreBackupFile(
+            val writeRes: Result<Unit> = if (hasRootAccess && cfg.folderTreeUri.isBlank()) {
+                SafBackupFolderHelper.writeSingleRootBackupFile(
                     context = appContext,
-                    existingUriString = cfg.mediaStoreFileUri,
-                    fileName = targetFileName,
                     contentJson = json
                 ).onSuccess { uriStr ->
                     if (uriStr != cfg.mediaStoreFileUri) {

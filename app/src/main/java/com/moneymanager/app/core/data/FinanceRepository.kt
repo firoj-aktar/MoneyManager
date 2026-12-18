@@ -249,7 +249,8 @@ class FinanceRepository @Inject constructor(
         displayName: String,
         rawPhone: String,
         password: CharArray,
-        migrateLegacyDataIfPresent: Boolean = false
+        migrateLegacyDataIfPresent: Boolean = false,
+        profilePhotoBase64: String? = null
     ): Result<ActiveUserSession> = opMutex.withLock {
         runCatching {
             val registry = storageRepository.getUserRegistry()
@@ -281,6 +282,15 @@ class FinanceRepository @Inject constructor(
                     )
                     storageRepository.deleteLegacySingleVaultFilesAfterMigration()
                     _hasLegacyData.value = false
+                }
+                if (!profilePhotoBase64.isNullOrBlank()) {
+                    val curSettings = storageRepository.getSettings()
+                    storageRepository.saveSettings(
+                        curSettings.copy(
+                            profilePhotoBase64 = profilePhotoBase64,
+                            updatedAt = DateTimeUtils.nowUtcIso()
+                        )
+                    )
                 }
 
                 // Immediately auto-create & enable per-user encrypted backup in Downloads/MoneyManagerBackups
@@ -456,6 +466,145 @@ class FinanceRepository @Inject constructor(
                 newPassword = newPassword
             )
             storageRepository.saveUserRegistry(updatedRegistry)
+        }
+    }
+
+    /**
+     * Updates the signed-in user's Display Name and/or Mobile Number after re-verifying their
+     * current password. Preserves `userId` and DEK — zero data loss.
+     */
+    suspend fun updateUserProfile(
+        newDisplayName: String,
+        newRawPhone: String,
+        currentPassword: CharArray
+    ): Result<ActiveUserSession> = opMutex.withLock {
+        runCatching {
+            val session = _activeUser.value ?: error("Not signed in.")
+            val registry = storageRepository.getUserRegistry() ?: error("Registry missing.")
+            val (updatedRegistry, updatedRecord) = accountVaultManager.updateUserProfile(
+                registry = registry,
+                userId = session.userId,
+                newDisplayName = newDisplayName,
+                newRawPhone = newRawPhone,
+                currentPassword = currentPassword
+            )
+            storageRepository.saveUserRegistry(updatedRegistry)
+            val updatedSession = session.copy(
+                displayName = updatedRecord.displayName,
+                maskedPhone = updatedRecord.maskedPhone
+            )
+            _activeUser.value = updatedSession
+            _autoBackupVersion.value = _autoBackupVersion.value + 1L
+            updatedSession
+        }
+    }
+
+    /**
+     * Forgot Password Option 1 (100% offline, preserves ALL data):
+     * Decrypts a `.mmbak` backup using the user's Backup Password, verifies phone ownership
+     * (when present), resets the local account's login password to [newLoginPassword],
+     * restores every encrypted collection, and signs the user straight into Dashboard.
+     */
+    suspend fun resetPasswordFromBackupEnvelope(
+        envelopeJson: String,
+        rawPhone: String,
+        backupPassword: CharArray,
+        newLoginPassword: CharArray,
+        sourceFolderTreeUri: String? = null,
+        sourceFolderDisplayName: String? = null
+    ): Result<ActiveUserSession> = opMutex.withLock {
+        runCatching {
+            val normalizedPhone = accountVaultManager.normalizePhoneNumber(rawPhone)
+                ?: throw IllegalArgumentException("Enter a valid mobile number (10–15 digits).")
+            accountVaultManager.validatePassword(newLoginPassword)?.let {
+                throw IllegalArgumentException(it)
+            }
+            val preview = backupManager.decryptAndVerifyBackup(envelopeJson, backupPassword)
+            val profile = preview.payload.accountProfile
+            if (profile != null) {
+                val matches = accountVaultManager.matchesPhoneHash(
+                    rawPhone = normalizedPhone,
+                    registrySaltBase64 = profile.registrySaltBase64,
+                    expectedPhoneHashBase64 = profile.phoneHashBase64
+                )
+                require(matches) { "This backup belongs to a different mobile number." }
+            }
+
+            var registry = storageRepository.getUserRegistry() ?: accountVaultManager.createEmptyRegistry()
+            val existingRecord = registry.users.find {
+                accountVaultManager.matchesPhoneHash(normalizedPhone, registry.registrySaltBase64, it.phoneHashBase64)
+            }
+            if (existingRecord != null) {
+                runCatching { storageRepository.removeSmsSchedulesForUser(existingRecord.userId) }
+                runCatching { storageRepository.removeMessSmsQueueForUser(existingRecord.userId) }
+                runCatching { storageRepository.removePaymentRemindersForUser(existingRecord.userId) }
+                runCatching { storageRepository.deleteBiometricWrappedDek(existingRecord.userId) }
+                runCatching { secureFileStorage.deleteSubDirectory(AccountVaultManager.userVaultSubDir(existingRecord.userId)) }
+                registry = accountVaultManager.removeUserFromRegistry(registry, existingRecord.userId)
+            }
+
+            val displayName = existingRecord?.displayName
+                ?: profile?.displayName?.ifBlank { "Restored Account" }
+                ?: "Restored Account"
+            val (updatedRegistry, record, dekBytes) = accountVaultManager.registerUser(
+                registry = registry,
+                displayName = displayName,
+                rawPhone = normalizedPhone,
+                password = newLoginPassword
+            )
+            try {
+                storageRepository.saveUserRegistry(updatedRegistry)
+                attachAuthenticatedSessionLocked(record, dekBytes)
+                backupManager.restoreFromVerifiedPayload(preview.payload, recreateKeyIfLost = false)
+                if (!sourceFolderTreeUri.isNullOrBlank()) {
+                    storageRepository.saveRestoreFolder(
+                        sourceFolderTreeUri,
+                        sourceFolderDisplayName.orEmpty().ifBlank { "MoneyManagerBackups" }
+                    )
+                }
+                val fileName = com.moneymanager.app.core.device.SafBackupFolderHelper.DEFAULT_AUTO_BACKUP_FILENAME
+                saveAutoBackupConfigLocked(
+                    useDownloadsMediaStore = sourceFolderTreeUri.isNullOrBlank(),
+                    folderTreeUri = sourceFolderTreeUri.orEmpty(),
+                    folderDisplayName = if (!sourceFolderTreeUri.isNullOrBlank()) {
+                        sourceFolderDisplayName.orEmpty().ifBlank { com.moneymanager.app.core.device.SafBackupFolderHelper.DEFAULT_AUTO_BACKUP_SUBDIR }
+                    } else com.moneymanager.app.core.device.SafBackupFolderHelper.ROOT_BACKUP_DISPLAY_PATH,
+                    backupPassword = String(newLoginPassword),
+                    fileName = fileName
+                )
+                _healthReport.value = recoveryManager.runHealthCheck()
+                loadSnapshotLocked().getOrThrow()
+                _activeUser.value ?: error("Session initialization failed.")
+            } finally {
+                dekBytes.fill(0)
+            }
+        }
+    }
+
+    /**
+     * Forgot Password Option 2 (explicit double-confirmed reset when no backup exists):
+     * Permanently deletes ONLY the locked local account matching [rawPhone] so the user
+     * can register again with a new password. Never affects any other local user's vault.
+     */
+    suspend fun deleteLockedLocalAccountByPhone(rawPhone: String): Result<Unit> = opMutex.withLock {
+        runCatching {
+            val normalizedPhone = accountVaultManager.normalizePhoneNumber(rawPhone)
+                ?: throw IllegalArgumentException("Enter a valid mobile number (10–15 digits).")
+            val registry = storageRepository.getUserRegistry()
+                ?: throw IllegalArgumentException("No local account found for this mobile number.")
+            val target = registry.users.find {
+                accountVaultManager.matchesPhoneHash(normalizedPhone, registry.registrySaltBase64, it.phoneHashBase64)
+            } ?: throw IllegalArgumentException("No local account found for this mobile number.")
+            runCatching { storageRepository.removeSmsSchedulesForUser(target.userId) }
+            runCatching { storageRepository.removeMessSmsQueueForUser(target.userId) }
+            runCatching { storageRepository.removePaymentRemindersForUser(target.userId) }
+            runCatching { storageRepository.deleteBiometricWrappedDek(target.userId) }
+            runCatching { secureFileStorage.deleteSubDirectory(AccountVaultManager.userVaultSubDir(target.userId)) }
+            val updatedRegistry = accountVaultManager.removeUserFromRegistry(registry, target.userId)
+            storageRepository.saveUserRegistry(updatedRegistry)
+            if (storageRepository.getPersistedSession()?.userId == target.userId) {
+                storageRepository.deletePersistedSession()
+            }
         }
     }
 
@@ -1121,7 +1270,8 @@ class FinanceRepository @Inject constructor(
         bankCode: String? = null,
         autoDepositEnabled: Boolean = false,
         autoMonthlyDepositMinorUnits: Long? = null,
-        autoMonthlyDepositDay: Int? = null
+        autoMonthlyDepositDay: Int? = null,
+        includeInTotal: Boolean = true
     ): Result<Account> = opMutex.withLock {
         runCatching {
             val trimmed = name.trim()
@@ -1152,7 +1302,8 @@ class FinanceRepository @Inject constructor(
                 autoDepositEnabled = autoDepositEnabled,
                 autoMonthlyDepositMinorUnits = if (autoDepositEnabled) autoMonthlyDepositMinorUnits else null,
                 autoMonthlyDepositDay = if (autoDepositEnabled) autoMonthlyDepositDay else null,
-                lastAutoDepositMonth = null
+                lastAutoDepositMonth = null,
+                includeInTotal = includeInTotal
             )
             var updatedList = existing + account
             storageRepository.saveAccounts(updatedList)
@@ -1190,7 +1341,8 @@ class FinanceRepository @Inject constructor(
         bankCode: String? = null,
         autoDepositEnabled: Boolean? = null,
         autoMonthlyDepositMinorUnits: Long? = null,
-        autoMonthlyDepositDay: Int? = null
+        autoMonthlyDepositDay: Int? = null,
+        includeInTotal: Boolean? = null
     ): Result<Account> = opMutex.withLock {
         runCatching {
             val trimmed = name.trim()
@@ -1226,6 +1378,7 @@ class FinanceRepository @Inject constructor(
                 autoDepositEnabled = nextAutoEnabled,
                 autoMonthlyDepositMinorUnits = if (nextAutoEnabled) nextAutoAmount else null,
                 autoMonthlyDepositDay = if (nextAutoEnabled) nextAutoDay else null,
+                includeInTotal = includeInTotal ?: target.includeInTotal,
                 updatedAt = DateTimeUtils.nowUtcIso()
             )
             val newList = existing.map { if (it.accountId == accountId) updated else it }
@@ -2072,6 +2225,21 @@ class FinanceRepository @Inject constructor(
             if (updated.themeMode != current.themeMode) {
                 runCatching { storageRepository.saveGlobalThemeMode(updated.themeMode) }
             }
+            if (updated.dailyExpenseReminderEnabled != current.dailyExpenseReminderEnabled ||
+                updated.dailyExpenseReminderTime != current.dailyExpenseReminderTime
+            ) {
+                runCatching {
+                    val existingDaily = storageRepository.getDailyExpenseReminderConfig()
+                    storageRepository.saveDailyExpenseReminderConfig(
+                        existingDaily.copy(
+                            enabled = updated.dailyExpenseReminderEnabled,
+                            notifyTime = updated.dailyExpenseReminderTime,
+                            lastNotifiedDate = if (updated.dailyExpenseReminderTime != current.dailyExpenseReminderTime) null else existingDaily.lastNotifiedDate,
+                            updatedAt = updated.updatedAt
+                        )
+                    )
+                }
+            }
             _settingsOnly.value = updated
             // Keep live section visibility synced immediately when a default changes in Settings.
             val prevVis = _visibility.value
@@ -2106,6 +2274,7 @@ class FinanceRepository @Inject constructor(
         amountMinorUnits: Long?,
         dueDate: String,
         notifyTime: String = "09:00",
+        notifyTimes: List<String> = listOf(notifyTime),
         note: String? = null,
         linkedType: String = "CUSTOM",
         linkedId: String? = null
@@ -2114,6 +2283,21 @@ class FinanceRepository @Inject constructor(
             val cleanTitle = title.trim()
             require(cleanTitle.isNotEmpty()) { "Enter a reminder title." }
             require(DateTimeUtils.parseLocalDate(dueDate) != null) { "Pick a valid reminder date." }
+            val normalizedSlots = notifyTimes
+                .mapNotNull { com.moneymanager.app.core.data.PaymentReminderWorker.normalizeHHmm(it) }
+                .distinct()
+                .sorted()
+                .take(6)
+                .ifEmpty {
+                    listOf(com.moneymanager.app.core.data.PaymentReminderWorker.normalizeHHmm(notifyTime) ?: "09:00")
+                }
+            if (linkedType == "CUSTOM") {
+                val futureErr = com.moneymanager.app.core.data.PaymentReminderWorker.validateFutureDateTime(
+                    dueDateIso = dueDate,
+                    notifyTimes = normalizedSlots
+                )
+                require(futureErr == null) { futureErr ?: "Pick a future date and time." }
+            }
             val now = DateTimeUtils.nowUtcIso()
             val uid = _activeUser.value?.userId.orEmpty()
             val current = storageRepository.getVaultPaymentReminders()
@@ -2125,12 +2309,16 @@ class FinanceRepository @Inject constructor(
                 title = cleanTitle,
                 amountMinorUnits = amountMinorUnits?.takeIf { it > 0L },
                 dueDate = dueDate,
-                notifyTime = notifyTime.ifBlank { "09:00" },
+                notifyTime = normalizedSlots.first(),
+                notifyTimes = normalizedSlots,
                 note = note?.trim()?.takeIf { it.isNotEmpty() },
                 linkedType = linkedType,
                 linkedId = linkedId,
                 isDone = false,
-                notifiedDate = if (old?.dueDate == dueDate) old.notifiedDate else null,
+                notifiedDate = if (old?.dueDate == dueDate && old.notifyTimes == normalizedSlots) old.notifiedDate else null,
+                notifiedSlotKeys = if (old?.dueDate == dueDate) old.notifiedSlotKeys.filter { key ->
+                    normalizedSlots.any { slot -> key == "${dueDate}_$slot" }
+                } else emptyList(),
                 createdAt = old?.createdAt ?: now,
                 updatedAt = now
             )
@@ -2200,13 +2388,13 @@ class FinanceRepository @Inject constructor(
 
     suspend fun enableDownloadsAutoBackup(
         backupPassword: String,
-        fileName: String = "money_manager_auto_backup.mmbak"
+        fileName: String = com.moneymanager.app.core.device.SafBackupFolderHelper.DEFAULT_AUTO_BACKUP_FILENAME
     ): Result<AutoBackupConfig> = opMutex.withLock {
         runCatching {
             saveAutoBackupConfigLocked(
                 useDownloadsMediaStore = true,
                 folderTreeUri = "",
-                folderDisplayName = "Downloads/MoneyManagerBackups",
+                folderDisplayName = com.moneymanager.app.core.device.SafBackupFolderHelper.ROOT_BACKUP_DISPLAY_PATH,
                 backupPassword = backupPassword,
                 fileName = fileName
             )
@@ -2227,7 +2415,7 @@ class FinanceRepository @Inject constructor(
             useDownloadsMediaStore = useDownloadsMediaStore,
             folderTreeUri = folderTreeUri,
             folderDisplayName = folderDisplayName,
-            fileName = fileName.ifBlank { "money_manager_auto_backup.mmbak" },
+            fileName = com.moneymanager.app.core.device.SafBackupFolderHelper.DEFAULT_AUTO_BACKUP_FILENAME,
             backupPassword = backupPassword,
             lastBackupError = null,
             dismissedRestorePrompt = true,
@@ -2308,16 +2496,29 @@ class FinanceRepository @Inject constructor(
         }
     }
 
-    private fun perUserAutoBackupFileName(userId: String): String {
-        val shortId = userId.removePrefix("usr_").filter { it.isLetterOrDigit() }.take(8).ifBlank { "user" }
-        return "mm_auto_${shortId}.mmbak"
-    }
+    private fun perUserAutoBackupFileName(@Suppress("UNUSED_PARAMETER") userId: String): String =
+        com.moneymanager.app.core.device.SafBackupFolderHelper.DEFAULT_AUTO_BACKUP_FILENAME
 
     private suspend fun autoEnableBackupOnAuthLocked(userId: String, password: CharArray) {
         if (password.size < BackupManager.MIN_PASSWORD_LENGTH) return
         val existingCfg = runCatching { storageRepository.getAutoBackupConfig() }.getOrDefault(AutoBackupConfig())
-        // Respect users who already configured auto-backup or explicitly turned it off.
-        if (existingCfg.enabled || existingCfg.dismissedAutoBackupPrompt) return
+        // Migrate any existing install from old mm_auto_*.mmbak to the single lifetime backup file
+        if (existingCfg.enabled) {
+            if (existingCfg.fileName != com.moneymanager.app.core.device.SafBackupFolderHelper.DEFAULT_AUTO_BACKUP_FILENAME) {
+                val migrated = existingCfg.copy(
+                    fileName = com.moneymanager.app.core.device.SafBackupFolderHelper.DEFAULT_AUTO_BACKUP_FILENAME,
+                    folderDisplayName = if (existingCfg.folderTreeUri.isBlank()) {
+                        com.moneymanager.app.core.device.SafBackupFolderHelper.ROOT_BACKUP_DISPLAY_PATH
+                    } else existingCfg.folderDisplayName,
+                    updatedAt = DateTimeUtils.nowUtcIso()
+                )
+                storageRepository.saveAutoBackupConfig(migrated)
+                _autoBackupConfig.value = migrated
+            }
+            return
+        }
+        // Respect users who explicitly turned auto-backup off.
+        if (existingCfg.dismissedAutoBackupPrompt) return
         val savedFolder = runCatching { storageRepository.getRestoreFolder() }.getOrNull()
         val fileName = perUserAutoBackupFileName(userId)
         val pwdString = String(password)
@@ -2333,7 +2534,7 @@ class FinanceRepository @Inject constructor(
             saveAutoBackupConfigLocked(
                 useDownloadsMediaStore = true,
                 folderTreeUri = "",
-                folderDisplayName = "Downloads/MoneyManagerBackups",
+                folderDisplayName = com.moneymanager.app.core.device.SafBackupFolderHelper.ROOT_BACKUP_DISPLAY_PATH,
                 backupPassword = pwdString,
                 fileName = fileName
             )
@@ -2445,8 +2646,8 @@ class FinanceRepository @Inject constructor(
                         useDownloadsMediaStore = sourceFolderTreeUri.isNullOrBlank(),
                         folderTreeUri = sourceFolderTreeUri.orEmpty(),
                         folderDisplayName = if (!sourceFolderTreeUri.isNullOrBlank()) {
-                            sourceFolderDisplayName.orEmpty().ifBlank { "MoneyManagerBackups" }
-                        } else "Downloads/MoneyManagerBackups",
+                            sourceFolderDisplayName.orEmpty().ifBlank { com.moneymanager.app.core.device.SafBackupFolderHelper.DEFAULT_AUTO_BACKUP_SUBDIR }
+                        } else com.moneymanager.app.core.device.SafBackupFolderHelper.ROOT_BACKUP_DISPLAY_PATH,
                         backupPassword = String(password),
                         fileName = fileName
                     )

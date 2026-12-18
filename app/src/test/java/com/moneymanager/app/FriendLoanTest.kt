@@ -304,4 +304,71 @@ class FriendLoanTest {
         assertEquals(loan.autoSmsTimes, sched.sendTimes)
         assertTrue(sched.sentSlotKeys.isEmpty())
     }
+
+    @Test
+    fun `distinct lent borrowed settled templates include payment history and auto footer`() = runTest {
+        val sms = FakeSmsSender()
+        val (finRepo, _) = createEnv(sms)
+        finRepo.initializeSecurityState()
+        finRepo.registerAccount("Owner", "9876543255", "pass123".toCharArray()).getOrThrow()
+        val bank = finRepo.createAccount("HDFC", AccountType.BANK, 500_000L, 0xFF004C8F, "account_balance").getOrThrow()
+
+        val lentMsg = FriendLoanSmsFormatter.buildDefaultMessage(
+            loanType = FriendLoanType.LENT,
+            friendName = "Asha",
+            remainingMinorUnits = 60_000L,
+            loanDateIso = "2026-12-01",
+            reminderDateIso = "2026-12-20",
+            totalMinorUnits = 100_000L,
+            paidMinorUnits = 40_000L,
+            paymentHistoryLines = listOf("- Received ₹400.00 on 10 Dec 2026")
+        )
+        assertTrue(lentMsg.contains("PAYMENT REMINDER (LENT)"))
+        assertTrue(lentMsg.contains("Already Paid:"))
+        assertTrue(lentMsg.contains("Received ₹400.00 on 10 Dec 2026"))
+        assertTrue(lentMsg.contains("600.00"))
+        assertTrue(lentMsg.contains(FriendLoanSmsFormatter.AUTO_FOOTER))
+
+        val borrowedMsg = FriendLoanSmsFormatter.buildDefaultMessage(
+            loanType = FriendLoanType.BORROWED,
+            friendName = "Suman",
+            remainingMinorUnits = 50_000L,
+            loanDateIso = "2026-12-02",
+            reminderDateIso = "2026-12-25",
+            totalMinorUnits = 100_000L,
+            paidMinorUnits = 50_000L,
+            paymentHistoryLines = listOf("- Paid ₹500.00 on 12 Dec 2026")
+        )
+        assertTrue(borrowedMsg.contains("REPAYMENT NOTE (BORROWED)"))
+        assertTrue(borrowedMsg.contains("Already Repaid:"))
+        assertTrue(borrowedMsg.contains(FriendLoanSmsFormatter.AUTO_FOOTER))
+
+        // Partial & full settlement flow messages
+        val loan = finRepo.createFriendLoan(
+            loanType = FriendLoanType.LENT,
+            friendName = "Dev",
+            rawPhoneNumber = "9876511111",
+            isFromContacts = false,
+            amountMinorUnits = 100_000L,
+            accountId = bank.accountId,
+            loanDate = "2026-12-01",
+            notes = null,
+            autoSmsEnabled = false,
+            reminderAfterDays = 10,
+            customSmsMessage = null,
+            sendSmsNow = false
+        ).getOrThrow()
+        val afterPart = finRepo.addFriendLoanPayment(loan.loanId, 25_000L, bank.accountId, "2026-12-10", "25% part").getOrThrow()
+        val partMsg = FriendLoanSmsFormatter.buildPartialPaymentMessage(afterPart, 25_000L, "2026-12-10")
+        assertTrue(partMsg.contains("PARTIAL PAYMENT RECEIVED"))
+        assertTrue(partMsg.contains("250.00"))
+        assertTrue(partMsg.contains("750.00"))
+        assertTrue(partMsg.contains(FriendLoanSmsFormatter.AUTO_FOOTER))
+
+        val afterFull = finRepo.addFriendLoanPayment(loan.loanId, 75_000L, bank.accountId, "2026-12-15", "Final").getOrThrow()
+        val settledMsg = FriendLoanSmsFormatter.resolveSmsMessage(afterFull)
+        assertTrue(settledMsg.contains("ACCOUNT SETTLED (LENT)"))
+        assertTrue(settledMsg.contains("SETTLED"))
+        assertTrue(settledMsg.contains(FriendLoanSmsFormatter.AUTO_FOOTER))
+    }
 }

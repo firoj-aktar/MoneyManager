@@ -159,15 +159,25 @@ class DashboardViewModel @Inject constructor(
             categories = snapshot.categories,
             type = TransactionType.EXPENSE
         )
-        val activeAccounts = snapshot.accounts.filter { it.isActive }
-        val banksTotal = activeAccounts
+        val liveAccounts = snapshot.accounts.map { acc ->
+            // Always recompute freshly from transactions + friendLoans + messPayments so Home and Check Balance never diverge.
+            val liveBalance = FinancialCalculator.calculateAccountBalance(
+                acc,
+                snapshot.transactions,
+                snapshot.friendLoans,
+                snapshot.messData.payments
+            )
+            acc.copy(currentBalanceMinorUnits = liveBalance)
+        }
+        val activeAccounts = liveAccounts.filter { it.isActive }
+        val countedAccounts = activeAccounts.filter { it.includeInTotal }
+        val banksTotal = countedAccounts
             .filter { it.accountType != AccountType.CASH }
             .fold(0L) { acc, a -> FinancialCalculator.safeAdd(acc, a.currentBalanceMinorUnits) }
-        val cashTotal = activeAccounts
+        val cashTotal = countedAccounts
             .filter { it.accountType == AccountType.CASH }
             .fold(0L) { acc, a -> FinancialCalculator.safeAdd(acc, a.currentBalanceMinorUnits) }
-        // activeAccounts is strictly partitioned into CASH and non-CASH, and currentBalanceMinorUnits
-        // is already freshly recomputed by loadSnapshotLocked (including friendLoans).
+        // countedAccounts excludes accounts with includeInTotal = false while keeping them active everywhere.
         val totalBalance = FinancialCalculator.safeAdd(banksTotal, cashTotal)
 
         // Build unified recent history: regular tx + People Lent/Borrow + Group Collections paid records
@@ -214,7 +224,7 @@ class DashboardViewModel @Inject constructor(
             recentTransactions = snapshot.transactions.take(8),
             recentEntries = recentUnified,
             pendingRecurring = snapshot.pendingRecurring,
-            accounts = snapshot.accounts,
+            accounts = liveAccounts,
             categories = snapshot.categories,
             settings = snapshot.settings,
             balanceMasked = visibility.totalBalanceHidden,
@@ -317,7 +327,8 @@ class DashboardViewModel @Inject constructor(
                     bankCode = input.bankCode,
                     autoDepositEnabled = input.autoDepositEnabled,
                     autoMonthlyDepositMinorUnits = autoAmountMinor,
-                    autoMonthlyDepositDay = autoDay
+                    autoMonthlyDepositDay = autoDay,
+                    includeInTotal = input.includeInTotal
                 )
             } else {
                 financeRepository.updateAccount(
@@ -330,7 +341,8 @@ class DashboardViewModel @Inject constructor(
                     bankCode = input.bankCode,
                     autoDepositEnabled = input.autoDepositEnabled,
                     autoMonthlyDepositMinorUnits = autoAmountMinor,
-                    autoMonthlyDepositDay = autoDay
+                    autoMonthlyDepositDay = autoDay,
+                    includeInTotal = input.includeInTotal
                 )
             }
             result.onSuccess {

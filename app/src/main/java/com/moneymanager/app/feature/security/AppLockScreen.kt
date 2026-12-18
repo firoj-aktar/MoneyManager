@@ -118,7 +118,7 @@ fun AppLockScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF081A33), AppColors.DeepNavy, Color(0xFF0D4E5E))
+                    AppColors.HeaderGradient
                 )
             )
             .verticalScroll(rememberScrollState())
@@ -131,14 +131,14 @@ fun AppLockScreen(
             Box(
                 modifier = Modifier
                     .size(72.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(AppColors.Teal.copy(alpha = 0.22f)),
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Brush.linearGradient(AppColors.EmeraldGradient)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Lock,
                     contentDescription = "Locked",
-                    tint = AppColors.TealLight,
+                    tint = Color.White,
                     modifier = Modifier.size(34.dp)
                 )
             }

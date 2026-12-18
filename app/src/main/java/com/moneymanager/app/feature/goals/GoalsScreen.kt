@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -91,11 +92,13 @@ fun GoalsScreen(
 
     val currency = state.settings.currency
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { editingGoal = null; showEditor = true },
-                containerColor = AppColors.Savings,
+                shape = androidx.compose.foundation.shape.CircleShape,
+                containerColor = AppColors.Teal,
                 contentColor = Color.White
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = "Add savings goal")
@@ -107,12 +110,12 @@ fun GoalsScreen(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
                 GradientHeroCard(
-                    gradientColors = listOf(Color(0xFF0E2949), Color(0xFF2563EB), Color(0xFF4F46E5))
+                    gradientColors = AppColors.HeroCardGradient
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(

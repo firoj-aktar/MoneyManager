@@ -24,7 +24,7 @@ object AppRoutes {
     const val DASHBOARD = "dashboard"
     const val TRANSACTIONS = "transactions"
     const val TRANSACTIONS_BY_ACCOUNT = "transactions?accountId={accountId}"
-    const val ADD_TRANSACTION = "add_transaction?type={type}&txId={txId}&accountId={accountId}"
+    const val ADD_TRANSACTION = "add_transaction?type={type}&txId={txId}&accountId={accountId}&loanId={loanId}"
     const val BUDGETS = "budgets"
     const val REPORTS = "reports"
     const val SETTINGS = "settings"
@@ -37,12 +37,15 @@ object AppRoutes {
     const val REMINDERS = "reminders"
     const val BACKUP = "backup"
     const val PIN_SETUP = "pin_setup"
+    const val SEARCH = "search"
+    const val HELP = "help"
 
     fun addTransactionRoute(
         type: String = "EXPENSE",
         txId: String = "",
-        accountId: String = ""
-    ): String = "add_transaction?type=$type&txId=$txId&accountId=$accountId"
+        accountId: String = "",
+        loanId: String = ""
+    ): String = "add_transaction?type=$type&txId=$txId&accountId=$accountId&loanId=$loanId"
 
     fun transactionsForAccountRoute(accountId: String): String =
         "transactions?accountId=$accountId"

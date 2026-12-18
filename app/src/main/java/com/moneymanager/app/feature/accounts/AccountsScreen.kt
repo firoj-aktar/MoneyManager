@@ -3,11 +3,14 @@ package com.moneymanager.app.feature.accounts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,9 +20,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -28,6 +33,7 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +41,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,8 +53,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.moneymanager.app.core.designsystem.bankCardGradient
 import com.moneymanager.app.core.common.DateTimeUtils
 import com.moneymanager.app.core.common.MoneyFormatter
 import com.moneymanager.app.core.designsystem.AccountTypeHighlightBadge
@@ -105,10 +117,12 @@ fun AccountsScreen(
     val dateFormat = state.settings.dateFormat
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { editingAccount = null; showEditorDialog = true },
+                shape = CircleShape,
                 containerColor = AppColors.Teal,
                 contentColor = Color.White
             ) {
@@ -121,42 +135,75 @@ fun AccountsScreen(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(top = 12.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
+            // Top PhonePe Screenshot 3 Promo-style Total Balance Card with tilted dark mini-card illustration
             item {
-                GradientHeroCard(
-                    gradientColors = listOf(Color(0xFF0B2545), Color(0xFF155E75), Color(0xFF0D9488))
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 2.dp,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    MoneyFormatter.format(state.totalActiveBalanceMinorUnits, currency, maskBalance = state.balanceMasked),
+                                    style = MaterialTheme.typography.headlineSmall.tabular(),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                IconButton(onClick = onToggleTotalVisibility, modifier = Modifier.size(26.dp)) {
+                                    Icon(
+                                        imageVector = if (state.balanceMasked) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                        contentDescription = "Toggle total balance",
+                                        tint = AppColors.Teal,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                "${activeRows.size} Active · ${deactivatedRows.size} Off · Separate eye per bank",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        // Sleek tilted card visual echoing Screenshot 3
+                        Box(
+                            modifier = Modifier
+                                .size(width = 74.dp, height = 48.dp)
+                                .rotate(-12f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Brush.linearGradient(AppColors.HeroCardGradient))
+                                .padding(8.dp)
                         ) {
                             Text(
-                                "Remaining Money",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = Color(0xFFCBD8E8)
+                                text = currency.symbol,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = AppColors.TealLight,
+                                modifier = Modifier.align(Alignment.Center)
                             )
-                            IconButton(onClick = onToggleTotalVisibility, modifier = Modifier.size(30.dp)) {
-                                Icon(
-                                    imageVector = if (state.balanceMasked) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                    contentDescription = "Toggle remaining money visibility",
-                                    tint = Color.White
-                                )
-                            }
                         }
-                        Text(
-                            MoneyFormatter.format(state.totalActiveBalanceMinorUnits, currency, maskBalance = state.balanceMasked),
-                            style = MaterialTheme.typography.displaySmall.tabular(),
-                            color = Color.White
-                        )
-                        Text(
-                            "${activeRows.size} active · ${deactivatedRows.size} deactivated · Separate eye toggle per bank & cash",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF9CB4CE)
-                        )
                     }
                 }
             }
@@ -172,9 +219,7 @@ fun AccountsScreen(
                 }
             } else {
                 if (activeRows.isNotEmpty()) {
-                    item {
-                        Text("Active Banks & Cash (${activeRows.size})", style = MaterialTheme.typography.titleMedium)
-                    }
+                    item { Spacer(Modifier.height(8.dp)) }
                     items(activeRows, key = { it.account.accountId }) { row ->
                         val isHidden = row.account.accountId in state.hiddenAccountIds
                         AccountCardItem(
@@ -196,10 +241,66 @@ fun AccountsScreen(
                         )
                     }
                 }
+
+                // Soft blue-lavender inline quick-transfer strip (echoing Screenshot 3's "Use Fingerprint... | Try Now")
+                if (activeRows.size >= 2) {
+                    item {
+                        Surface(
+                            color = Color(0xFFEDF2FF),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                .clickable {
+                                    transferSourceId = activeRows.first().account.accountId
+                                    showTransferDialog = true
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.SwapHoriz,
+                                        contentDescription = null,
+                                        tint = Color(0xFF2563EB),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        "Transfer between Banks & Cash instantly",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFF1E293B)
+                                    )
+                                }
+                                Text(
+                                    "Transfer",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = AppColors.Teal
+                                )
+                            }
+                        }
+                    }
+                }
+
                 if (deactivatedRows.isNotEmpty()) {
                     item {
-                        Spacer(Modifier.height(4.dp))
-                        Text("Deactivated Banks & Cash (${deactivatedRows.size})", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Deactivated (${deactivatedRows.size})",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
                     }
                     items(deactivatedRows, key = { it.account.accountId }) { row ->
                         val isHidden = row.account.accountId in state.hiddenAccountIds
@@ -217,6 +318,55 @@ fun AccountsScreen(
                             onDelete = { deleteTarget = row.account },
                             onToggleActive = { toggleActiveTarget = row.account to false }
                         )
+                    }
+                }
+
+                // Bottom PhonePe Screenshot 3 "Add new payment method" flat row!
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { editingAccount = null; showEditorDialog = true }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .border(1.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Add new bank or cash",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    "Bank Account, Credit Card, Wallet & Cash",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(
+                                Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -370,131 +520,235 @@ private fun AccountCardItem(
     onToggleActive: () -> Unit
 ) {
     val acc = row.account
-    val isCard = acc.accountType == AccountType.CREDIT_CARD
-    PremiumCard(
+    val gradColors = remember(acc.bankCode, acc.accountType, acc.accountColor) {
+        bankCardGradient(acc)
+    }
+    val primaryAccent = gradColors.first()
+    val isActive = acc.isActive
+
+    Surface(
         onClick = onViewTransactions,
-        contentPadding = PaddingValues(14.dp),
-        modifier = if (isCard) {
-            Modifier.border(BorderStroke(1.6.dp, Color(0xFF7C3AED).copy(alpha = 0.65f)), RoundedCornerShape(18.dp))
-        } else Modifier
+        shape = RoundedCornerShape(22.dp),
+        color = Color.Transparent,
+        shadowElevation = if (isActive) 8.dp else 2.dp,
+        border = BorderStroke(1.dp, Color.White.copy(alpha = if (isActive) 0.25f else 0.12f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 7.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                BankLogoBadge(
-                    bankCode = acc.bankCode,
-                    accountName = acc.accountName,
-                    accountType = acc.accountType,
-                    fallbackColor = acc.accountColor,
-                    cashIconKey = acc.accountIcon,
-                    size = 42.dp
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.linearGradient(
+                        if (isActive) gradColors
+                        else listOf(Color(0xFF475569), Color(0xFF334155), Color(0xFF1E293B))
+                    )
                 )
-                Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            // Subtle decorative translucent orbs for a true virtual debit/bank card look
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(120.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.08f))
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .size(90.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.06f))
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Row 1: Crisp white-framed Bank Logo + Name + Type/Excluded badges + Edit/Delete/Switch
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.White,
+                        shadowElevation = 2.dp,
+                        modifier = Modifier.size(44.dp)
                     ) {
-                        Text(acc.accountName, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f, fill = false))
-                        AccountTypeHighlightBadge(acc.accountType)
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(3.dp)) {
+                            BankLogoBadge(
+                                bankCode = acc.bankCode,
+                                accountName = acc.accountName,
+                                accountType = acc.accountType,
+                                fallbackColor = acc.accountColor,
+                                cashIconKey = acc.accountIcon,
+                                size = 38.dp
+                            )
+                        }
                     }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        StatusPill(
-                            label = if (acc.isActive) "Active" else "Deactivated",
-                            color = if (acc.isActive) AppColors.Income else AppColors.Warning
-                        )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
-                            DateTimeUtils.formatDateTime(acc.updatedAt, dateFormat),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = acc.accountName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1
                         )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Surface(
+                                color = Color.White.copy(alpha = 0.18f),
+                                shape = CircleShape
+                            ) {
+                                Text(
+                                    text = if (isActive) acc.accountType.label else "${acc.accountType.label} · Off",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                            if (!acc.includeInTotal) {
+                                Surface(
+                                    color = Color(0xFFFDE68A),
+                                    shape = CircleShape
+                                ) {
+                                    Text(
+                                        text = "Not in Total",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF78350F),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        MoneyFormatter.format(row.computedBalanceMinorUnits, currency, maskBalance = isHidden),
-                        style = MaterialTheme.typography.titleMedium.tabular(),
-                        color = if (row.computedBalanceMinorUnits >= 0L) MaterialTheme.colorScheme.onSurface else AppColors.Expense
-                    )
-                    IconButton(onClick = onToggleVisibility, modifier = Modifier.size(30.dp)) {
-                        Icon(
-                            if (isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                            contentDescription = "Toggle ${acc.accountName} visibility",
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-
-            if (acc.autoDepositEnabled && acc.autoMonthlyDepositMinorUnits != null && acc.autoMonthlyDepositDay != null) {
-                StatusPill(
-                    label = "Auto +${MoneyFormatter.format(acc.autoMonthlyDepositMinorUnits, currency, maskBalance = isHidden)}/mo on day ${acc.autoMonthlyDepositDay}",
-                    color = AppColors.Teal
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "Added Money: ${MoneyFormatter.format(acc.openingBalanceMinorUnits, currency, maskBalance = isHidden)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        if (acc.isActive) "Active" else "Off",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Switch(
-                        checked = acc.isActive,
-                        onCheckedChange = { onToggleActive() },
-                        colors = highVisibilitySwitchColors(AppColors.Income),
-                        modifier = Modifier.heightIn(min = 26.dp)
-                    )
                     IconButton(onClick = onEdit, modifier = Modifier.size(30.dp)) {
-                        Icon(Icons.Rounded.Edit, contentDescription = "Edit bank", modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Edit, contentDescription = "Edit bank", tint = Color.White, modifier = Modifier.size(18.dp))
                     }
                     IconButton(onClick = onDelete, modifier = Modifier.size(30.dp)) {
-                        Icon(Icons.Rounded.Delete, contentDescription = "Delete account", tint = AppColors.Expense, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Delete, contentDescription = "Delete account", tint = Color(0xFFFCA5A5), modifier = Modifier.size(18.dp))
                     }
                 }
-            }
 
-            if (onAddAmount != null && onTransfer != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = onAddAmount,
-                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.Income),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 34.dp)
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Add Money", style = MaterialTheme.typography.labelSmall)
+                // Row 2: Big bold white balance + Eye toggle + Active status toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Available Balance",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.74f)
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = MoneyFormatter.format(row.computedBalanceMinorUnits, currency, maskBalance = isHidden),
+                                style = MaterialTheme.typography.headlineSmall.tabular(),
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (row.computedBalanceMinorUnits >= 0L) Color.White else Color(0xFFFCA5A5)
+                            )
+                            IconButton(
+                                onClick = onToggleVisibility,
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.16f))
+                            ) {
+                                Icon(
+                                    if (isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = "Toggle ${acc.accountName} visibility",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
                     }
-                    OutlinedButton(
-                        onClick = onTransfer,
-                        enabled = canTransfer,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 34.dp)
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = if (isActive) "Active" else "Off",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.85f)
+                        )
+                        Switch(
+                            checked = isActive,
+                            onCheckedChange = { onToggleActive() },
+                            colors = highVisibilitySwitchColors(Color(0xFF10B981))
+                        )
+                    }
+                }
+
+                if (acc.autoDepositEnabled && acc.autoMonthlyDepositMinorUnits != null && acc.autoMonthlyDepositDay != null) {
+                    Surface(
+                        color = Color.White.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(10.dp)
                     ) {
-                        Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Transfer", style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            text = "Auto +${MoneyFormatter.format(acc.autoMonthlyDepositMinorUnits, currency, maskBalance = isHidden)}/mo on day ${acc.autoMonthlyDepositDay}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFD1FAE5),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Added ${MoneyFormatter.format(acc.openingBalanceMinorUnits, currency, maskBalance = isHidden)} · ${DateTimeUtils.formatDateTime(acc.updatedAt, dateFormat)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.72f),
+                    maxLines = 1
+                )
+
+                // Row 3: Crisp solid-white & frosted pill action buttons
+                if (onAddAmount != null && onTransfer != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = onAddAmount,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color.White,
+                                contentColor = primaryAccent
+                            ),
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 38.dp)
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Add Money", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = onTransfer,
+                            enabled = canTransfer,
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = Color.White
+                            ),
+                            border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.65f)),
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 38.dp)
+                        ) {
+                            Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Transfer", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }

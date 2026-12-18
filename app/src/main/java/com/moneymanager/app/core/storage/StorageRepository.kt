@@ -7,6 +7,7 @@ import com.moneymanager.app.core.model.AuthConfig
 import com.moneymanager.app.core.model.AutoBackupConfig
 import com.moneymanager.app.core.model.Budget
 import com.moneymanager.app.core.model.Category
+import com.moneymanager.app.core.model.DailyExpenseReminderConfig
 import com.moneymanager.app.core.model.FriendLoan
 import com.moneymanager.app.core.model.MessData
 import com.moneymanager.app.core.model.MessSmsQueueEntry
@@ -420,6 +421,15 @@ class StorageRepository @Inject constructor(
         storage.writeObject(PAYMENT_REMINDERS_FILE, reminders, paymentReminderListSerializer)
     }
 
+    suspend fun getDailyExpenseReminderConfig(): DailyExpenseReminderConfig = smsQueueMutex.withLock {
+        rootStorage.readObjectOrNull(DAILY_EXPENSE_REMINDER_FILE, DailyExpenseReminderConfig.serializer())
+            ?: DailyExpenseReminderConfig()
+    }
+
+    suspend fun saveDailyExpenseReminderConfig(config: DailyExpenseReminderConfig) = smsQueueMutex.withLock {
+        rootStorage.writeObject(DAILY_EXPENSE_REMINDER_FILE, config, DailyExpenseReminderConfig.serializer())
+    }
+
     suspend fun getAutoBackupConfig(): AutoBackupConfig =
         storage.readObjectOrNull(AUTO_BACKUP_CONFIG_FILE, AutoBackupConfig.serializer()) ?: AutoBackupConfig()
 
@@ -683,6 +693,7 @@ class StorageRepository @Inject constructor(
         const val MESS_DATA_FILE = "mess-data.enc"
         const val MESS_SMS_QUEUE_FILE = "mess-sms-queue.enc"
         const val PAYMENT_REMINDERS_FILE = "payment-reminders.enc"
+        const val DAILY_EXPENSE_REMINDER_FILE = "daily-expense-reminder.enc"
         const val AUTO_BACKUP_CONFIG_FILE = "auto-backup-config.enc"
         const val SETTINGS_FILE = "settings.enc"
         const val AUTH_CONFIG_FILE = "auth-config.enc"

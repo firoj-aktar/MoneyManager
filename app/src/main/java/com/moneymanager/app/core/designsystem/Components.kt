@@ -61,6 +61,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.window.Dialog
@@ -85,11 +86,16 @@ fun PremiumCard(
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable () -> Unit
 ) {
-    val shape = RoundedCornerShape(18.dp)
-    val border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+    val isDark = containerColor.luminance() < 0.5f
+    val shape = RoundedCornerShape(16.dp)
+    val border = BorderStroke(
+        width = 1.dp,
+        color = if (isDark) MaterialTheme.colorScheme.outline.copy(alpha = 0.72f)
+        else AppColors.LightOutline
+    )
     val elevation = CardDefaults.cardElevation(
-        defaultElevation = 4.dp,
-        pressedElevation = 6.dp
+        defaultElevation = if (isDark) 0.dp else 1.dp,
+        pressedElevation = if (isDark) 1.dp else 2.dp
     )
     if (onClick != null) {
         Card(
@@ -126,22 +132,15 @@ fun IconBadge(
     modifier: Modifier = Modifier,
     size: Dp = 42.dp,
     iconSize: Dp = 20.dp,
-    backgroundColor: Color = tint.copy(alpha = 0.16f)
+    backgroundColor: Color = tint.copy(alpha = 0.14f)
 ) {
-    val badgeShape = RoundedCornerShape(13.dp)
+    val badgeShape = CircleShape
     Box(
         modifier = modifier
             .size(size)
             .clip(badgeShape)
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        backgroundColor,
-                        tint.copy(alpha = (backgroundColor.alpha * 1.4f).coerceAtMost(1f))
-                    )
-                )
-            )
-            .border(0.8.dp, tint.copy(alpha = 0.25f), badgeShape),
+            .background(backgroundColor)
+            .border(1.dp, tint.copy(alpha = 0.22f), badgeShape),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -308,7 +307,7 @@ fun CompactInteractiveDialog(
     title: String,
     onDismiss: () -> Unit,
     leadingContent: (@Composable () -> Unit)? = null,
-    headerGradientColors: List<Color> = listOf(AppColors.DeepNavy, Color(0xFF165B6B)),
+    headerGradientColors: List<Color> = AppColors.HeaderGradient,
     confirmButton: @Composable () -> Unit,
     dismissButton: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit
@@ -320,58 +319,71 @@ fun CompactInteractiveDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 20.dp),
-            shape = RoundedCornerShape(20.dp),
+                .padding(horizontal = 14.dp, vertical = 18.dp),
+            shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
-            shadowElevation = 10.dp,
+            tonalElevation = 8.dp,
+            shadowElevation = 14.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                // Compact interactive gradient header
-                Row(
+                // Sleek Neo-Bank bottom-sheet-inspired header with handle pill
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(Brush.horizontalGradient(headerGradientColors))
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(top = 8.dp, bottom = 12.dp, start = 18.dp, end = 18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    if (leadingContent != null) {
-                        leadingContent()
-                        Spacer(Modifier.width(10.dp))
-                    }
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    Box(
+                        modifier = Modifier
+                            .width(36.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.35f))
                     )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (leadingContent != null) {
+                            leadingContent()
+                            Spacer(Modifier.width(10.dp))
+                        }
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
-                // Tinted interactive body
+                // Airy body surface
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f))
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
                     content()
                 }
 
-                // Compact footer
+                // Crisp pill-action footer
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f))
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (dismissButton != null) {
                         dismissButton()
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(8.dp))
                     }
                     confirmButton()
                 }
@@ -382,38 +394,49 @@ fun CompactInteractiveDialog(
 
 /**
  * High-visibility, tactile radio indicator visible in both Light and Dark themes.
- * Uses a thick 2.5.dp outer ring and solid glowing center dot.
+ * Uses a thick outer ring and solid center dot. When [onSelectedSurface] is true
+ * (inside a solid colored pill), renders in crisp high-contrast white.
  */
 @Composable
 fun HighVisibilityRadioDot(
     selected: Boolean,
     accent: Color = AppColors.Teal,
+    onSelectedSurface: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val ringColor = if (selected) accent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-    val fillBg = if (selected) accent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface
+    val ringColor = when {
+        selected && onSelectedSurface -> Color.White
+        selected -> accent
+        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+    }
+    val fillBg = when {
+        selected && onSelectedSurface -> Color.White.copy(alpha = 0.20f)
+        selected -> accent.copy(alpha = 0.14f)
+        else -> MaterialTheme.colorScheme.surface
+    }
+    val dotColor = if (selected && onSelectedSurface) Color.White else accent
     Box(
         modifier = modifier
-            .size(22.dp)
+            .size(21.dp)
             .clip(CircleShape)
             .background(fillBg)
-            .border(width = if (selected) 2.5.dp else 2.dp, color = ringColor, shape = CircleShape),
+            .border(width = if (selected) 2.2.dp else 1.8.dp, color = ringColor, shape = CircleShape),
         contentAlignment = Alignment.Center
     ) {
         if (selected) {
             Box(
                 modifier = Modifier
-                    .size(11.dp)
+                    .size(10.dp)
                     .clip(CircleShape)
-                    .background(accent)
+                    .background(dotColor)
             )
         }
     }
 }
 
 /**
- * Interactive radio chip card with high-contrast dot, tinted fill, and colored border when selected.
- * Sizes naturally to its label + logo content unless caller explicitly supplies a width modifier.
+ * Interactive radio chip card with high-contrast dot and opaque solid gradient when selected
+ * (zero translucent shadow bleed artifacts).
  */
 @Composable
 fun InteractiveRadioOption(
@@ -425,12 +448,22 @@ fun InteractiveRadioOption(
     leadingContent: (@Composable () -> Unit)? = null
 ) {
     val shape = RoundedCornerShape(13.dp)
-    val borderColor = if (selected) accent else accent.copy(alpha = 0.42f)
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val unselectedBg = lerp(MaterialTheme.colorScheme.surface, accent, if (isDark) 0.12f else 0.06f)
+    val unselectedBorder = lerp(MaterialTheme.colorScheme.outline, accent, if (isDark) 0.55f else 0.42f)
+    val darkerAccent = Color(
+        red = (accent.red * 0.72f).coerceIn(0f, 1f),
+        green = (accent.green * 0.72f).coerceIn(0f, 1f),
+        blue = (accent.blue * 0.88f).coerceIn(0f, 1f)
+    )
     Surface(
         onClick = onClick,
         shape = shape,
-        color = if (selected) Color.Transparent else accent.copy(alpha = 0.05f),
-        border = BorderStroke(if (selected) 2.dp else 1.1.dp, borderColor),
+        color = if (selected) accent else unselectedBg,
+        border = BorderStroke(
+            width = if (selected) 1.6.dp else 1.1.dp,
+            color = if (selected) (if (isDark) Color.White.copy(alpha = 0.78f) else darkerAccent) else unselectedBorder
+        ),
         shadowElevation = if (selected) 4.dp else 0.dp,
         modifier = modifier
     ) {
@@ -438,19 +471,19 @@ fun InteractiveRadioOption(
             modifier = Modifier
                 .then(
                     if (selected) {
-                        Modifier.background(
-                            Brush.horizontalGradient(
-                                listOf(accent.copy(alpha = 0.28f), accent.copy(alpha = 0.14f))
-                            )
-                        )
+                        Modifier.background(Brush.horizontalGradient(listOf(accent, darkerAccent)))
                     } else {
                         Modifier
                     }
                 )
-                .padding(horizontal = 11.dp, vertical = 9.dp),
+                .padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            HighVisibilityRadioDot(selected = selected, accent = accent)
+            HighVisibilityRadioDot(
+                selected = selected,
+                accent = accent,
+                onSelectedSurface = selected
+            )
             if (leadingContent != null) {
                 Spacer(Modifier.width(7.dp))
                 leadingContent()
@@ -460,8 +493,9 @@ fun InteractiveRadioOption(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                color = if (selected) accent else MaterialTheme.colorScheme.onSurface,
+                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -485,7 +519,7 @@ fun ColorfulBorderOptionChip(
 ) {
     val shape = RoundedCornerShape(13.dp)
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val unselectedBg = if (isDark) accent.copy(alpha = 0.14f) else accent.copy(alpha = 0.08f)
+    val unselectedBg = lerp(MaterialTheme.colorScheme.surface, accent, if (isDark) 0.14f else 0.08f)
     val unselectedBorder = if (isDark) accent.copy(alpha = 0.58f) else accent.copy(alpha = 0.45f)
     val selectedBorder = if (isDark) Color.White.copy(alpha = 0.80f) else accent
     val darkerAccent = Color(
@@ -496,7 +530,7 @@ fun ColorfulBorderOptionChip(
     Surface(
         onClick = onClick,
         shape = shape,
-        color = if (selected) Color.Transparent else unselectedBg,
+        color = if (selected) accent else unselectedBg,
         border = BorderStroke(if (selected) 2.dp else 1.2.dp, if (selected) selectedBorder else unselectedBorder),
         shadowElevation = if (selected) 6.dp else 0.dp,
         modifier = modifier
@@ -655,9 +689,9 @@ fun ConfirmDialog(
         title = title,
         onDismiss = onDismiss,
         headerGradientColors = if (isDestructive) {
-            listOf(Color(0xFF991B1B), AppColors.Expense)
+            listOf(Color(0xFF7F1D1D), AppColors.Expense)
         } else {
-            listOf(AppColors.DeepNavy, Color(0xFF165B6B))
+            AppColors.HeaderGradient
         },
         confirmButton = {
             Button(
@@ -693,17 +727,30 @@ fun StatusPill(
 ) {
     Surface(
         modifier = modifier,
-        color = color.copy(alpha = 0.14f),
-        shape = RoundedCornerShape(8.dp)
+        color = color.copy(alpha = 0.13f),
+        border = BorderStroke(0.75.dp, color.copy(alpha = 0.26f)),
+        shape = CircleShape
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = color,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(color)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = color,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -712,29 +759,31 @@ fun BudgetProgressBar(
     utilizationPercent: BigDecimal,
     alertLevel: BudgetAlertLevel,
     modifier: Modifier = Modifier,
-    height: Dp = 8.dp
+    height: Dp = 10.dp
 ) {
     val fraction = (utilizationPercent.toFloat() / 100f).coerceIn(0f, 1f)
-    val barColor = when (alertLevel) {
-        BudgetAlertLevel.NORMAL -> AppColors.Teal
-        BudgetAlertLevel.WARNING_75 -> AppColors.Warning
-        BudgetAlertLevel.ALERT_90 -> Color(0xFFF97316)
-        BudgetAlertLevel.EXCEEDED -> AppColors.Expense
+    val barColors = when (alertLevel) {
+        BudgetAlertLevel.NORMAL -> listOf(AppColors.Teal, AppColors.TealLight)
+        BudgetAlertLevel.WARNING_75 -> listOf(Color(0xFFD97706), AppColors.Warning)
+        BudgetAlertLevel.ALERT_90 -> listOf(Color(0xFFEA580C), Color(0xFFFB923C))
+        BudgetAlertLevel.EXCEEDED -> listOf(Color(0xFFDC2626), Color(0xFFF87171))
     }
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-            .clip(RoundedCornerShape(height / 2))
+            .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(fraction)
-                .height(height)
-                .clip(RoundedCornerShape(height / 2))
-                .background(barColor)
-        )
+        if (fraction > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction)
+                    .height(height)
+                    .clip(CircleShape)
+                    .background(Brush.horizontalGradient(barColors))
+            )
+        }
     }
 }
 
@@ -783,19 +832,19 @@ fun DonutChart(
                 )
             } else {
                 var startAngle = -90f
-                val gap = if (slices.size > 1) 2.5f else 0f
+                val gap = if (slices.size > 1) 5.5f else 0f
                 for (slice in slices) {
                     if (slice.value <= 0L) continue
                     val sweep = (slice.value.toFloat() / total.toFloat()) * 360f
-                    val drawSweep = (sweep - gap).coerceAtLeast(1f)
+                    val drawSweep = (sweep - gap).coerceAtLeast(1.5f)
                     drawArc(
                         color = slice.color,
-                        startAngle = startAngle,
+                        startAngle = startAngle + gap / 2f,
                         sweepAngle = drawSweep,
                         useCenter = false,
                         topLeft = topLeft,
                         size = arcSize,
-                        style = Stroke(width = strokePx, cap = StrokeCap.Butt)
+                        style = Stroke(width = strokePx, cap = StrokeCap.Round)
                     )
                     startAngle += sweep
                 }
@@ -824,7 +873,7 @@ fun DonutChart(
 fun GradientHeroCard(
     gradientColors: List<Color>,
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 22.dp,
+    cornerRadius: Dp = 26.dp,
     contentPadding: PaddingValues = PaddingValues(18.dp),
     content: @Composable () -> Unit
 ) {
@@ -832,9 +881,9 @@ fun GradientHeroCard(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = shape,
-        shadowElevation = 6.dp,
+        shadowElevation = 8.dp,
         color = Color.Transparent,
-        border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.16f))
+        border = BorderStroke(1.dp, AppColors.TealLight.copy(alpha = 0.22f))
     ) {
         Box(
             modifier = Modifier
@@ -857,12 +906,14 @@ fun StatMetricTile(
     accent: Color,
     modifier: Modifier = Modifier
 ) {
+    val shape = RoundedCornerShape(20.dp)
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        color = accent.copy(alpha = if (isDark) 0.16f else 0.09f),
-        border = BorderStroke(1.dp, accent.copy(alpha = if (isDark) 0.45f else 0.28f))
+        shape = shape,
+        color = if (isDark) accent.copy(alpha = 0.14f) else Color.White,
+        border = BorderStroke(1.dp, accent.copy(alpha = if (isDark) 0.42f else 0.24f)),
+        shadowElevation = if (isDark) 0.dp else 1.dp
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -919,12 +970,12 @@ fun NumericAmountKeypad(
     val gap = 8.dp
     val keyShape = RoundedCornerShape(15.dp)
 
-    val trayBg = if (isDark) Color(0xFF0C1829) else Color(0xFFF1F5FC)
-    val trayBorder = if (isDark) Color(0xFF253B5B) else Color(0xFFD5E0F0)
+    val trayBg = if (isDark) Color(0xFF0A101B) else Color(0xFFEFF3F8)
+    val trayBorder = if (isDark) Color(0xFF1F2D42) else Color(0xFFD6E0EC)
 
-    val numBg = if (isDark) Color(0xFF1A2D48) else Color(0xFFFFFFFF)
-    val numBorder = if (isDark) Color(0xFF2E476B) else Color(0xFFD6E0EE)
-    val numText = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
+    val numBg = if (isDark) Color(0xFF162032) else Color(0xFFFFFFFF)
+    val numBorder = if (isDark) Color(0xFF283750) else Color(0xFFD8E1EC)
+    val numText = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0B1220)
 
     val clearAccent = Color(0xFFE5484D)
     val divAccent = Color(0xFF7C3AED)
@@ -985,14 +1036,17 @@ fun NumericAmountKeypad(
         onClick: () -> Unit,
         tileModifier: Modifier = Modifier
     ) {
+        // Use opaque lerp instead of translucent alpha so Surface elevation never shows inner shadow artifacts
+        val solidBg = lerp(numBg, accent, if (isDark) 0.24f else 0.13f)
+        val solidBorder = lerp(numBorder, accent, if (isDark) 0.62f else 0.42f)
         KeyTile(
             label = label,
-            bg = accent.copy(alpha = if (isDark) 0.22f else 0.12f),
-            fg = if (isDark) accent.copy(alpha = 0.96f) else accent,
-            border = accent.copy(alpha = if (isDark) 0.56f else 0.36f),
+            bg = solidBg,
+            fg = if (isDark) lerp(accent, Color.White, 0.25f) else accent,
+            border = solidBorder,
             fontSize = fontSize,
             fontWeight = FontWeight.Bold,
-            elevation = if (isDark) 0.dp else 1.dp,
+            elevation = if (isDark) 1.dp else 1.5.dp,
             isBackspace = isBackspace,
             onClick = onClick,
             tileModifier = tileModifier

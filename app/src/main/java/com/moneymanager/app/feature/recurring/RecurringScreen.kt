@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import com.moneymanager.app.core.common.DateTimeUtils
 import com.moneymanager.app.core.common.MoneyFormatter
 import com.moneymanager.app.core.designsystem.AppColors
+import com.moneymanager.app.core.designsystem.AppTextAreaField
 import com.moneymanager.app.core.designsystem.AppTextField
 import com.moneymanager.app.core.designsystem.BankLogoBadge
 import com.moneymanager.app.core.designsystem.ColorfulBorderOptionChip
@@ -115,10 +117,12 @@ fun RecurringScreen(
     val catMap = remember(state.categories) { state.categories.associateBy { it.categoryId } }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { editingRule = null; showEditor = true },
+                shape = androidx.compose.foundation.shape.CircleShape,
                 containerColor = AppColors.Teal,
                 contentColor = Color.White
             ) {
@@ -131,7 +135,7 @@ fun RecurringScreen(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
@@ -528,7 +532,13 @@ fun RecurringScreen(
                         onClear = { endDate = "" }
                     )
                 }
-                AppTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes (optional)") }, modifier = Modifier.fillMaxWidth())
+                AppTextAreaField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text("Notes (optional)") },
+                    initialHeight = 84.dp,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }

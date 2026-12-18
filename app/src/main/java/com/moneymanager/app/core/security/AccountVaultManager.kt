@@ -394,6 +394,79 @@ class AccountVaultManager @Inject constructor() {
         }
     }
 
+    /**
+     * Updates the signed-in user's display name and/or mobile number after verifying their
+     * current password in constant time. Preserves `userId`, salt, verifier, and wrapped DEK so
+     * all encrypted financial records remain completely intact with zero data loss.
+     */
+    fun updateUserProfile(
+        registry: UserRegistry,
+        userId: String,
+        newDisplayName: String,
+        newRawPhone: String,
+        currentPassword: CharArray,
+        nowIso: String = DateTimeUtils.nowUtcIso()
+    ): Pair<UserRegistry, UserAccountRecord> {
+        val cleanName = newDisplayName.trim()
+        require(cleanName.isNotEmpty()) { "Please enter your name." }
+        val normalizedPhone = normalizePhoneNumber(newRawPhone)
+            ?: throw IllegalArgumentException("Enter a valid mobile number (10–15 digits).")
+
+        val record = registry.users.find { it.userId == userId }
+            ?: error("Active user account not found.")
+
+        val oldSalt = Base64.getDecoder().decode(record.saltBase64)
+        val oldExpectedVerifier = Base64.getDecoder().decode(record.verifierBase64)
+        val oldMaster = deriveMasterSecret(currentPassword, oldSalt, record.iterations)
+        val oldVerifier = deriveSubkey(oldMaster, "MM_AUTH_VERIFIER_V1")
+        try {
+            if (!MessageDigest.isEqual(oldExpectedVerifier, oldVerifier)) {
+                throw IllegalArgumentException("Current password is incorrect.")
+            }
+        } finally {
+            oldMaster.fill(0)
+            oldVerifier.fill(0)
+            oldExpectedVerifier.fill(0)
+        }
+
+        val duplicateOther = registry.users.any { other ->
+            other.userId != userId && matchesPhoneHash(
+                rawPhone = newRawPhone,
+                registrySaltBase64 = registry.registrySaltBase64,
+                expectedPhoneHashBase64 = other.phoneHashBase64
+            )
+        }
+        require(!duplicateOther) {
+            "Another account already uses this mobile number."
+        }
+
+        val newPhoneHash = hashPhone(normalizedPhone, registry.registrySaltBase64)
+        val updatedRecord = record.copy(
+            displayName = cleanName,
+            phoneHashBase64 = newPhoneHash,
+            maskedPhone = maskPhoneNumber(normalizedPhone)
+        )
+        val updatedRegistry = registry.copy(
+            users = registry.users.map { if (it.userId == userId) updatedRecord else it },
+            updatedAt = nowIso
+        )
+        return updatedRegistry to updatedRecord
+    }
+
+    /**
+     * Removes a single user entry from the registry (used only during explicit double-confirmed
+     * Forgot Password -> Start Fresh reset when no encrypted backup exists).
+     */
+    fun removeUserFromRegistry(
+        registry: UserRegistry,
+        userId: String,
+        nowIso: String = DateTimeUtils.nowUtcIso()
+    ): UserRegistry = registry.copy(
+        users = registry.users.filterNot { it.userId == userId },
+        lastBiometricUserId = if (registry.lastBiometricUserId == userId) null else registry.lastBiometricUserId,
+        updatedAt = nowIso
+    )
+
     internal fun computeLockoutSeconds(failedAttempts: Int): Long = when {
         failedAttempts < 5 -> 0L
         failedAttempts == 5 -> 30L

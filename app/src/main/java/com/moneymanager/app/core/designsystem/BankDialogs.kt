@@ -74,7 +74,8 @@ data class BankAccountFormInput(
     val bankCode: String?,
     val autoDepositEnabled: Boolean,
     val autoMonthlyAmountInput: String,
-    val autoMonthlyDayInput: String
+    val autoMonthlyDayInput: String,
+    val includeInTotal: Boolean = true
 )
 
 /**
@@ -126,6 +127,7 @@ fun AddEditBankOrCashDialog(
         )
     }
     var autoDay by remember { mutableStateOf((existing?.autoMonthlyDepositDay ?: 1).toString()) }
+    var includeInTotal by remember { mutableStateOf(existing?.includeInTotal ?: true) }
 
     val otherAccounts = remember(existingAccounts, existing?.accountId) {
         existingAccounts.filter { it.accountId != existing?.accountId }
@@ -182,7 +184,7 @@ fun AddEditBankOrCashDialog(
         headerGradientColors = when {
             isCashMode -> listOf(Color(0xFF0E6B47), AppColors.Income)
             type == AccountType.CREDIT_CARD -> listOf(Color(0xFF4C1D95), Color(0xFF7C3AED))
-            else -> listOf(AppColors.DeepNavy, Color(0xFF165B6B))
+            else -> AppColors.HeaderGradient
         },
         confirmButton = {
             Button(
@@ -198,7 +200,8 @@ fun AddEditBankOrCashDialog(
                             bankCode = effectiveBankCode,
                             autoDepositEnabled = autoEnabled,
                             autoMonthlyAmountInput = autoAmount,
-                            autoMonthlyDayInput = autoDay
+                            autoMonthlyDayInput = autoDay,
+                            includeInTotal = includeInTotal
                         )
                     )
                 },
@@ -562,6 +565,45 @@ fun AddEditBankOrCashDialog(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
+
+            // Include / Exclude from Total Balance (account stays fully usable!)
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        1.dp,
+                        (if (includeInTotal) AppColors.Teal else AppColors.Warning).copy(alpha = 0.55f),
+                        RoundedCornerShape(12.dp)
+                    )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            "Include in Total Balance",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        Text(
+                            if (includeInTotal) "Counted in dashboard Total & Banks/Cash subtotals."
+                            else "Hidden from Total Balance. Still usable for Income, Expense & Transfers!",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (includeInTotal) MaterialTheme.colorScheme.onSurfaceVariant else AppColors.Warning
+                        )
+                    }
+                    Switch(
+                        checked = includeInTotal,
+                        onCheckedChange = { includeInTotal = it },
+                        colors = highVisibilitySwitchColors(AppColors.Teal)
+                    )
+                }
+            }
 
             // Auto-add fixed monthly deposit toggle
             Surface(

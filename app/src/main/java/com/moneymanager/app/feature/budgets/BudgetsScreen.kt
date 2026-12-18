@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -94,10 +95,12 @@ fun BudgetsScreen(
     val progress = state.progress
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { showEditor = true },
+                shape = androidx.compose.foundation.shape.CircleShape,
                 containerColor = AppColors.Teal,
                 contentColor = Color.White
             ) {
@@ -113,7 +116,7 @@ fun BudgetsScreen(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Month switcher (+ delete budget when active)
@@ -160,7 +163,7 @@ fun BudgetsScreen(
                 // Overall summary vibrant gradient hero card
                 item {
                     val heroColors = when (progress.overallAlertLevel) {
-                        BudgetAlertLevel.NORMAL -> listOf(Color(0xFF0E2949), Color(0xFF164A6E), Color(0xFF0F8C8F))
+                        BudgetAlertLevel.NORMAL -> AppColors.HeroCardGradient
                         BudgetAlertLevel.WARNING_75 -> listOf(Color(0xFF78350F), Color(0xFFB45309), Color(0xFFF59E0B))
                         BudgetAlertLevel.ALERT_90 -> listOf(Color(0xFF7C2D12), Color(0xFFC2410C), Color(0xFFF97316))
                         BudgetAlertLevel.EXCEEDED -> listOf(Color(0xFF7F1D1D), Color(0xFFB91C1C), Color(0xFFE5484D))

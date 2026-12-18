@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,7 +24,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -108,7 +111,8 @@ fun FriendsScreen(
     onSendSmsNow: (FriendLoan, String?) -> Unit,
     onPostFeedback: (String) -> Unit,
     onConsumeFeedback: () -> Unit,
-    onDismissSmsFallback: () -> Unit
+    onDismissSmsFallback: () -> Unit,
+    onDismissPostPaymentSmsPrompt: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -179,6 +183,7 @@ fun FriendsScreen(
     val dateFormat = state.settings.dateFormat
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             FloatingActionButton(
@@ -186,6 +191,7 @@ fun FriendsScreen(
                     editingLoan = null
                     showEditor = true
                 },
+                shape = androidx.compose.foundation.shape.CircleShape,
                 containerColor = AppColors.Teal,
                 contentColor = Color.White
             ) {
@@ -198,7 +204,7 @@ fun FriendsScreen(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .padding(padding),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Summary Hero Card
@@ -523,11 +529,28 @@ fun FriendsScreen(
         }
     }
 
+    LaunchedEffect(state.postPaymentSmsPrompt) {
+        state.postPaymentSmsPrompt?.let { (loan, suggestedMsg) ->
+            smsConfirmMessage = suggestedMsg
+            smsConfirmTarget = loan
+            onDismissPostPaymentSmsPrompt()
+        }
+    }
+
     smsConfirmTarget?.let { loan ->
+        val previewAccent = when {
+            loan.isSettled -> AppColors.Income
+            loan.loanType == FriendLoanType.LENT -> AppColors.Teal
+            else -> AppColors.Indigo
+        }
         CompactInteractiveDialog(
-            title = "Confirm SMS Send",
+            title = if (loan.isSettled) "Send Settled Confirmation SMS?" else "Confirm SMS Send",
             onDismiss = { smsConfirmTarget = null },
-            headerGradientColors = AppColors.HeaderGradient,
+            headerGradientColors = if (loan.isSettled) {
+                listOf(Color(0xFF0A5C38), AppColors.Income)
+            } else {
+                AppColors.HeaderGradient
+            },
             confirmButton = {
                 Button(
                     onClick = {
@@ -551,23 +574,49 @@ fun FriendsScreen(
                     onClick = { smsConfirmTarget = null },
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     modifier = Modifier.heightIn(min = 36.dp)
-                ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
+                ) { Text("Skip / Cancel", style = MaterialTheme.typography.labelMedium) }
             }
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
                     "To: ${loan.friendName} (${loan.phoneNumber})",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
-                com.moneymanager.app.core.designsystem.AppTextField(
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = previewAccent.copy(alpha = 0.08f),
+                    border = BorderStroke(1.dp, previewAccent.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Preview (highlighted key details)",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = previewAccent
+                        )
+                        Text(
+                            text = buildHighlightedSmsAnnotated(smsConfirmMessage, previewAccent),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+                com.moneymanager.app.core.designsystem.AppTextAreaField(
                     value = smsConfirmMessage,
                     onValueChange = { smsConfirmMessage = it },
                     label = { Text("SMS Message (editable)") },
-                    singleLine = false,
-                    minLines = 3,
-                    maxLines = 5,
+                    initialHeight = 128.dp,
                     modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    "Standard mobile SMS sends plain text without bold formatting. The automated-message note at the bottom lets the recipient know this reminder was generated by Money Manager.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

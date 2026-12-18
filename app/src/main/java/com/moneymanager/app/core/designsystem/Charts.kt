@@ -95,11 +95,11 @@ fun IncomeExpenseVicoChart(
         } else {
             val incomeBar = rememberLineComponent(
                 fill = fill(AppColors.Income),
-                thickness = 10.dp
+                thickness = 12.dp
             )
             val expenseBar = rememberLineComponent(
                 fill = fill(AppColors.Expense),
-                thickness = 10.dp
+                thickness = 12.dp
             )
             val bottomFormatter = remember(labels) {
                 CartesianValueFormatter { _, value, _ ->
@@ -169,8 +169,8 @@ fun MonthlyExpenseTrendVicoChart(
         )
     } else {
         val bar = rememberLineComponent(
-            fill = fill(AppColors.DeepNavy),
-            thickness = 14.dp
+            fill = fill(AppColors.Teal),
+            thickness = 16.dp
         )
         val bottomFormatter = remember(labels) {
             CartesianValueFormatter { _, value, _ ->

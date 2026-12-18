@@ -210,4 +210,28 @@ class FinancialCalculatorTest {
             FinancialCalculator.safeSubtract(Long.MIN_VALUE, 1L)
         }
     }
+
+    @Test
+    fun `account with includeInTotal false is excluded from total while staying fully usable`() {
+        val hiddenBank = Account(
+            accountId = "acc_secret",
+            accountName = "FD / Hidden Bank",
+            accountType = AccountType.BANK,
+            openingBalanceMinorUnits = 500_000L,
+            includeInTotal = false,
+            createdAt = "2026-01-01T00:00:00Z",
+            updatedAt = "2026-01-01T00:00:00Z"
+        )
+        val txs = listOf(
+            tx("t1", TransactionType.INCOME, 100_000L, accountId = hiddenBank.accountId),
+            tx("t2", TransactionType.EXPENSE, 40_000L, accountId = hiddenBank.accountId),
+            tx("t3", TransactionType.TRANSFER, 20_000L, accountId = hiddenBank.accountId, destId = cash.accountId)
+        )
+        // Excluded account balance updates accurately for Income, Expense & Transfer:
+        // 500_000 + 100_000 - 40_000 - 20_000 = 540_000
+        assertEquals(540_000L, FinancialCalculator.calculateAccountBalance(hiddenBank, txs))
+        // Cash receives +20_000 transfer -> 220_000; bank stays 1_000_000 -> Total excludes hiddenBank = 1_220_000!
+        val total = FinancialCalculator.calculateTotalActiveBalance(listOf(bank, cash, hiddenBank), txs)
+        assertEquals(1_220_000L, total)
+    }
 }

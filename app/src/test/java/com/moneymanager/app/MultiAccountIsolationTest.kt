@@ -209,4 +209,34 @@ class MultiAccountIsolationTest {
         assertFalse(finRepo.hasLegacyData.value)
         assertFalse(storageRepo.hasLegacySingleVaultData())
     }
+
+    @Test
+    fun `updateUserProfile updates name and phone without losing data and rejects wrong password or duplicates`() {
+        val mgr = AccountVaultManager()
+        var registry = mgr.createEmptyRegistry()
+        val regA = mgr.registerUser(registry, "Alice", "9876543210", "PassA123".toCharArray(), iterations = 10_000)
+        registry = regA.first
+        val userAId = regA.second.userId
+        val regB = mgr.registerUser(registry, "Bob", "9123456789", "PassB123".toCharArray(), iterations = 10_000)
+        registry = regB.first
+
+        // Wrong password rejected
+        assertThrows(IllegalArgumentException::class.java) {
+            mgr.updateUserProfile(registry, userAId, "Alice New", "9000011111", "WrongPass".toCharArray())
+        }
+        // Duplicate phone belonging to Bob rejected
+        assertThrows(IllegalArgumentException::class.java) {
+            mgr.updateUserProfile(registry, userAId, "Alice New", "+91 9123456789", "PassA123".toCharArray())
+        }
+        // Valid update preserves userId and allows sign-in with NEW phone & SAME password
+        val (updatedReg, updatedRec) = mgr.updateUserProfile(registry, userAId, "Alice Sharma", "+91 90000 11111", "PassA123".toCharArray())
+        assertEquals(userAId, updatedRec.userId)
+        assertEquals("Alice Sharma", updatedRec.displayName)
+        assertTrue(updatedRec.maskedPhone.endsWith("1111"))
+
+        assertTrue(mgr.authenticateUser(updatedReg, "9876543210", "PassA123".toCharArray()) is VaultAuthResult.InvalidCredentials)
+        val ok = mgr.authenticateUser(updatedReg, "9000011111", "PassA123".toCharArray())
+        assertTrue(ok is VaultAuthResult.Success)
+        assertEquals(userAId, (ok as VaultAuthResult.Success).record.userId)
+    }
 }

@@ -101,4 +101,43 @@ class PaymentReminderTest {
         assertTrue(AppStrings.forLanguage(AppLanguage.HINDI).titleReminders.isNotBlank())
         assertTrue(AppStrings.forLanguage(AppLanguage.BENGALI).titleReminders.isNotBlank())
     }
+
+    @Test
+    fun `multi-slot future validation and daily expense reminder config persist encrypted`() = runTest {
+        val (repo, storageRepo) = createEnv()
+        repo.initializeSecurityState()
+        repo.registerAccount("Firoj", "9876543211", "pass123".toCharArray()).getOrThrow()
+
+        val yesterday = LocalDate.now().minusDays(1).toString()
+        val today = LocalDate.now()
+        val tomorrow = today.plusDays(1).toString()
+
+        // Past date rejected
+        assertTrue(PaymentReminderWorker.validateFutureDateTime(yesterday, listOf("09:00"), today, LocalTime.of(10, 0)) != null)
+        // Today with all past times rejected
+        assertTrue(PaymentReminderWorker.validateFutureDateTime(today.toString(), listOf("08:00", "09:30"), today, LocalTime.of(10, 0)) != null)
+        // Today with at least one future time allowed
+        assertEquals(null, PaymentReminderWorker.validateFutureDateTime(today.toString(), listOf("08:00", "14:45"), today, LocalTime.of(10, 0)))
+
+        // Multi-slot reminder saved, sorted & deduplicated
+        val multi = repo.savePaymentReminder(
+            title = "Pay Electricity Bill",
+            amountMinorUnits = 150_000L,
+            dueDate = tomorrow,
+            notifyTimes = listOf("18:30", "09:15", "09:15", "13:05"),
+            note = "3 custom clock slots",
+            linkedType = "CUSTOM"
+        ).getOrThrow()
+        assertEquals(listOf("09:15", "13:05", "18:30"), multi.notifyTimes)
+        assertEquals("09:15", multi.notifyTime)
+        assertEquals("1:05 PM", PaymentReminderWorker.formatTime12h("13:05"))
+
+        // Daily Expense Reminder toggle & custom clock time sync to root-encrypted config
+        repo.updateSettings {
+            it.copy(dailyExpenseReminderEnabled = true, dailyExpenseReminderTime = "21:15")
+        }.getOrThrow()
+        val dailyCfg = storageRepo.getDailyExpenseReminderConfig()
+        assertTrue(dailyCfg.enabled)
+        assertEquals("21:15", dailyCfg.notifyTime)
+    }
 }

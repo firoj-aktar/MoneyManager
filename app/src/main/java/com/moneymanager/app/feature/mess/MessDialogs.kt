@@ -53,6 +53,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.moneymanager.app.core.common.MoneyFormatter
 import com.moneymanager.app.core.designsystem.AppColors
+import com.moneymanager.app.core.designsystem.AppTextAreaField
 import com.moneymanager.app.core.designsystem.AppTextField
 import com.moneymanager.app.core.designsystem.BankLogoBadge
 import com.moneymanager.app.core.designsystem.ColorfulBorderOptionChip
@@ -679,10 +680,10 @@ fun MessSettingsDialog(
                     modifier = Modifier.heightIn(min = 26.dp)
                 ) { Text("Reset Default", style = MaterialTheme.typography.labelSmall) }
             }
-            AppTextField(
+            AppTextAreaField(
                 value = reminderTemplate,
                 onValueChange = { reminderTemplate = it },
-                maxLines = 4,
+                initialHeight = 112.dp,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -694,10 +695,10 @@ fun MessSettingsDialog(
                     modifier = Modifier.heightIn(min = 26.dp)
                 ) { Text("Reset Default", style = MaterialTheme.typography.labelSmall) }
             }
-            AppTextField(
+            AppTextAreaField(
                 value = paidTemplate,
                 onValueChange = { paidTemplate = it },
-                maxLines = 4,
+                initialHeight = 112.dp,
                 modifier = Modifier.fillMaxWidth()
             )
             if (!isCreateMode && onDeleteGroup != null) {
@@ -817,11 +818,11 @@ fun ConfirmMarkPaidDialog(
                 Text("Send Thank-You SMS now via SIM (${row.member.phoneNumber})", style = MaterialTheme.typography.bodySmall)
             }
             if (sendSms) {
-                AppTextField(
+                AppTextAreaField(
                     value = smsText,
                     onValueChange = { smsText = it },
                     label = { Text("Editable Paid Thank-You SMS") },
-                    maxLines = 4,
+                    initialHeight = 112.dp,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -888,11 +889,11 @@ fun BulkSmsConfirmDialog(
                 "Each unpaid member receives a personalized SMS with their own name & payable amount directly via your SIM.",
                 style = MaterialTheme.typography.bodySmall
             )
-            AppTextField(
+            AppTextAreaField(
                 value = template,
                 onValueChange = { template = it },
                 label = { Text("Editable SMS Template") },
-                maxLines = 4,
+                initialHeight = 112.dp,
                 modifier = Modifier.fillMaxWidth()
             )
             val dynamicPlaceholderHint = if (customFields.isNotEmpty()) {
@@ -974,11 +975,11 @@ fun SingleMemberSmsDialog(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("To: ${row.member.phoneNumber}", style = MaterialTheme.typography.labelLarge, color = AppColors.Teal)
-            AppTextField(
+            AppTextAreaField(
                 value = message,
                 onValueChange = { message = it },
                 label = { Text("Editable SMS Message") },
-                maxLines = 5,
+                initialHeight = 128.dp,
                 modifier = Modifier.fillMaxWidth()
             )
         }

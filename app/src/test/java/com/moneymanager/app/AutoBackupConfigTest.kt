@@ -117,11 +117,12 @@ class AutoBackupConfigTest {
         val repo1 = createEnv()
         repo1.initializeSecurityState()
 
-        // 8+ char password automatically enables Downloads/MoneyManagerBackups at account creation!
+        // 8+ char password automatically enables Phone Storage/MoneyManagerBackUps single backup file!
         repo1.registerAccount("Firoj Aktar", "9876543210", "StrongPass123".toCharArray()).getOrThrow()
         assertTrue("Auto-backup must turn ON automatically at account creation", repo1.autoBackupConfig.value.enabled)
         assertTrue(repo1.autoBackupConfig.value.useDownloadsMediaStore)
-        assertTrue(repo1.autoBackupConfig.value.fileName.startsWith("mm_auto_"))
+        assertEquals("MoneyManager_Backup.mmbak", repo1.autoBackupConfig.value.fileName)
+        assertEquals("Phone Storage/MoneyManagerBackUps", repo1.autoBackupConfig.value.folderDisplayName)
         assertTrue(repo1.autoBackupVersion.value >= 1L)
 
         // Duplicate phone registration fails with clear Sign In guidance

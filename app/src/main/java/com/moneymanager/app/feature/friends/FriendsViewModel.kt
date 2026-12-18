@@ -75,7 +75,8 @@ data class FriendsUiState(
     val isLoadingContacts: Boolean = false,
     val sendingLoanId: String? = null,
     val feedbackMessage: String? = null,
-    val smsFallbackRequest: SmsFallbackRequest? = null
+    val smsFallbackRequest: SmsFallbackRequest? = null,
+    val postPaymentSmsPrompt: Pair<FriendLoan, String>? = null
 )
 
 private data class FriendsLocalState(
@@ -85,7 +86,8 @@ private data class FriendsLocalState(
     val isLoadingContacts: Boolean = false,
     val sendingLoanId: String? = null,
     val feedbackMessage: String? = null,
-    val smsFallbackRequest: SmsFallbackRequest? = null
+    val smsFallbackRequest: SmsFallbackRequest? = null,
+    val postPaymentSmsPrompt: Pair<FriendLoan, String>? = null
 )
 
 @HiltViewModel
@@ -136,7 +138,8 @@ class FriendsViewModel @Inject constructor(
             isLoadingContacts = local.isLoadingContacts,
             sendingLoanId = local.sendingLoanId,
             feedbackMessage = local.feedbackMessage,
-            smsFallbackRequest = local.smsFallbackRequest
+            smsFallbackRequest = local.smsFallbackRequest,
+            postPaymentSmsPrompt = local.postPaymentSmsPrompt
         )
     }.stateIn(
         scope = viewModelScope,
@@ -287,11 +290,25 @@ class FriendsViewModel @Inject constructor(
         viewModelScope.launch {
             financeRepository.addFriendLoanPayment(loanId, amountMinor, accountId, paymentDate, note)
                 .onSuccess { updated ->
+                    val settings = uiState.value.settings
+                    val hasValidPhone = FriendLoanSmsFormatter.isValidPhoneNumber(updated.phoneNumber)
                     if (updated.isSettled) {
                         FriendReminderSmsWorker.cancelForLoan(appContext, updated.loanId)
                         postFeedback("${updated.friendName} marked settled! Auto-SMS cancelled.")
                     } else {
                         postFeedback("Payment recorded and bank/cash balance updated.")
+                    }
+                    if (hasValidPhone) {
+                        val suggestedSms = FriendLoanSmsFormatter.buildPartialPaymentMessage(
+                            loan = updated,
+                            justPaidMinorUnits = amountMinor,
+                            paymentDateIso = paymentDate,
+                            currency = settings.currency,
+                            dateFormat = settings.dateFormat
+                        )
+                        localState.value = localState.value.copy(
+                            postPaymentSmsPrompt = updated to suggestedSms
+                        )
                     }
                 }
                 .onFailure { err ->
@@ -345,6 +362,10 @@ class FriendsViewModel @Inject constructor(
 
     fun consumeFeedback() {
         localState.value = localState.value.copy(feedbackMessage = null)
+    }
+
+    fun dismissPostPaymentSmsPrompt() {
+        localState.value = localState.value.copy(postPaymentSmsPrompt = null)
     }
 
     fun dismissSmsFallback() {

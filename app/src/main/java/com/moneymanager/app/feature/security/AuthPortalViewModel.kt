@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.moneymanager.app.core.data.AutoBackupCoordinator
 import com.moneymanager.app.core.data.FinanceRepository
+import com.moneymanager.app.core.device.ProfilePhotoHelper
 import com.moneymanager.app.core.device.SafBackupFolderHelper
 import com.moneymanager.app.core.security.PinVerifyResult
 import com.moneymanager.app.core.storage.StorageHealthReport
@@ -30,6 +31,7 @@ data class AuthPortalUiState(
     val isBusy: Boolean = false,
     val selectedTab: Int = 0, // 0 = Sign In, 1 = Create Account
     val displayName: String = "",
+    val profilePhotoBase64: String? = null,
     val phoneInput: String = "",
     val passwordInput: String = "",
     val confirmPasswordInput: String = "",
@@ -37,7 +39,9 @@ data class AuthPortalUiState(
     val hasLegacyData: Boolean = false,
     val biometricQuickUnlockAvailable: Boolean = false,
     val restoreFolderName: String? = null,
+    val hasRootStorageAccess: Boolean = false,
     val discoveredBackupCount: Int = 0,
+    val backupAttemptFailedRevealManual: Boolean = false,
     val duplicatePhoneDetected: Boolean = false,
     val isLocalRegistryEmpty: Boolean = true,
     val errorMessage: String? = null,
@@ -119,6 +123,10 @@ class AuthPortalViewModel @Inject constructor(
                 runCatching { financeRepository.remainingLockoutSeconds() }.getOrDefault(0L)
             } else 0L
 
+            val hasRootAccess = SafBackupFolderHelper.hasRootStorageAccess(appContext)
+            if (hasRootAccess) {
+                SafBackupFolderHelper.ensureRootBackupDirExists(appContext)
+            }
             val savedFolder = financeRepository.getRestoreFolder()
             val backupCount = countDiscoverableBackups(savedFolder?.first)
             val registryEmpty = financeRepository.isLocalUserRegistryEmpty()
@@ -133,12 +141,37 @@ class AuthPortalViewModel @Inject constructor(
                 hasLegacyData = financeRepository.hasLegacyData.value,
                 biometricQuickUnlockAvailable = financeRepository.biometricQuickUnlockAvailable.value,
                 restoreFolderName = savedFolder?.second,
+                hasRootStorageAccess = hasRootAccess,
                 discoveredBackupCount = backupCount,
                 isLocalRegistryEmpty = registryEmpty,
                 healthReport = report
             )
             if (lockout > 0L) {
                 startQuickLockoutTicker()
+            }
+        }
+    }
+
+    /**
+     * Re-checks `Phone Storage/MoneyManagerBackUps/` silently when returning from
+     * Android Settings (All Files Access toggle). Creates the folder if granted.
+     */
+    fun refreshBackupDiscovery() {
+        viewModelScope.launch {
+            val hasRootAccess = SafBackupFolderHelper.hasRootStorageAccess(appContext)
+            if (hasRootAccess) {
+                SafBackupFolderHelper.ensureRootBackupDirExists(appContext)
+            }
+            val savedFolder = financeRepository.getRestoreFolder()
+            val backupCount = countDiscoverableBackups(savedFolder?.first)
+            _uiState.value = _uiState.value.copy(
+                hasRootStorageAccess = hasRootAccess,
+                restoreFolderName = savedFolder?.second,
+                discoveredBackupCount = backupCount
+            )
+            // If user just granted permission while already signed in, immediately flush pending backup!
+            if (hasRootAccess && financeRepository.isAuthenticated.value && financeRepository.autoBackupConfig.value.enabled) {
+                autoBackupCoordinator.runNow()
             }
         }
     }
@@ -231,12 +264,151 @@ class AuthPortalViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Forgot Password Option 1 (100% offline, preserves ALL data):
+     * Decrypts a picked `.mmbak` file (or auto-discovers one in linked/Downloads folders),
+     * resets the account login password to [newLoginPassword], and signs the user in.
+     */
+    fun resetPasswordFromBackup(
+        rawPhone: String,
+        backupPassword: String,
+        newLoginPassword: String,
+        confirmNewPassword: String,
+        pickedFileUri: Uri?,
+        onDone: () -> Unit = {}
+    ) {
+        if (rawPhone.isBlank()) {
+            _uiState.value = _uiState.value.copy(errorMessage = "Enter your registered mobile number.")
+            return
+        }
+        if (backupPassword.length < 8) {
+            _uiState.value = _uiState.value.copy(errorMessage = "Enter your backup password (8+ characters).")
+            return
+        }
+        if (newLoginPassword.length < 6) {
+            _uiState.value = _uiState.value.copy(errorMessage = "New login password must be at least 6 characters.")
+            return
+        }
+        if (newLoginPassword != confirmNewPassword) {
+            _uiState.value = _uiState.value.copy(errorMessage = "New password confirmation does not match.")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isBusy = true, errorMessage = null, statusMessage = null)
+            val savedFolder = financeRepository.getRestoreFolder()
+            val candidateJsons: List<Triple<String, String?, String?>> = if (pickedFileUri != null) {
+                val content = SafBackupFolderHelper.readBackupFile(appContext, pickedFileUri).getOrNull()
+                if (content == null) {
+                    _uiState.value = _uiState.value.copy(
+                        isBusy = false,
+                        errorMessage = "Could not read selected .mmbak backup file."
+                    )
+                    return@launch
+                }
+                listOf(Triple(content, savedFolder?.first, savedFolder?.second))
+            } else {
+                val safEntries = if (savedFolder != null && SafBackupFolderHelper.hasPersistedPermission(appContext, savedFolder.first)) {
+                    SafBackupFolderHelper.findBackupFiles(appContext, savedFolder.first).mapNotNull { entry ->
+                        SafBackupFolderHelper.readBackupFile(appContext, entry.uri).getOrNull()?.let {
+                            Triple(it, savedFolder.first, savedFolder.second)
+                        }
+                    }
+                } else emptyList()
+                val dlEntries = SafBackupFolderHelper.findAllLocalBackupFilesBestEffort(appContext).mapNotNull { entry ->
+                    SafBackupFolderHelper.readBackupFile(appContext, entry.uri).getOrNull()?.let {
+                        Triple(it, null, null)
+                    }
+                }
+                safEntries + dlEntries
+            }
+            if (candidateJsons.isEmpty()) {
+                _uiState.value = _uiState.value.copy(
+                    isBusy = false,
+                    errorMessage = "No .mmbak backup file found automatically. Tap 'Pick .mmbak File' to choose it manually."
+                )
+                return@launch
+            }
+            var lastErr: String? = null
+            for ((json, treeUri, folderName) in candidateJsons) {
+                val backupPwdChars = backupPassword.toCharArray()
+                val newPwdChars = newLoginPassword.toCharArray()
+                val res = try {
+                    financeRepository.resetPasswordFromBackupEnvelope(
+                        envelopeJson = json,
+                        rawPhone = rawPhone,
+                        backupPassword = backupPwdChars,
+                        newLoginPassword = newPwdChars,
+                        sourceFolderTreeUri = treeUri,
+                        sourceFolderDisplayName = folderName
+                    )
+                } finally {
+                    backupPwdChars.fill('\u0000')
+                    newPwdChars.fill('\u0000')
+                }
+                if (res.isSuccess) {
+                    _uiState.value = _uiState.value.copy(
+                        isBusy = false,
+                        isAuthenticated = true,
+                        isQuickLocked = false,
+                        isLocalRegistryEmpty = false,
+                        passwordInput = "",
+                        confirmPasswordInput = "",
+                        errorMessage = null,
+                        statusMessage = "Password reset and all data restored! Auto-backup updated to your new password."
+                    )
+                    onDone()
+                    return@launch
+                } else {
+                    lastErr = res.exceptionOrNull()?.message
+                }
+            }
+            _uiState.value = _uiState.value.copy(
+                isBusy = false,
+                errorMessage = lastErr ?: "Could not decrypt backup with that mobile number and backup password."
+            )
+        }
+    }
+
+    /**
+     * Forgot Password Option 2 (explicit double-confirmed reset when no backup exists).
+     */
+    fun deleteLockedAccountStartFresh(rawPhone: String, onDone: () -> Unit = {}) {
+        if (rawPhone.isBlank()) {
+            _uiState.value = _uiState.value.copy(errorMessage = "Enter the locked mobile number to reset.")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isBusy = true, errorMessage = null, statusMessage = null)
+            financeRepository.deleteLockedLocalAccountByPhone(rawPhone)
+                .onSuccess {
+                    val empty = financeRepository.isLocalUserRegistryEmpty()
+                    _uiState.value = _uiState.value.copy(
+                        isBusy = false,
+                        isLocalRegistryEmpty = empty,
+                        selectedTab = 1,
+                        phoneInput = rawPhone,
+                        passwordInput = "",
+                        confirmPasswordInput = "",
+                        errorMessage = null,
+                        statusMessage = "Locked local account removed. You can now create a fresh account with a new password."
+                    )
+                    onDone()
+                }
+                .onFailure { err ->
+                    _uiState.value = _uiState.value.copy(
+                        isBusy = false,
+                        errorMessage = err.message ?: "No matching local account found."
+                    )
+                }
+        }
+    }
+
     private suspend fun countDiscoverableBackups(savedTreeUri: String?): Int {
         val safCount = if (!savedTreeUri.isNullOrBlank()) {
             SafBackupFolderHelper.findBackupFiles(appContext, savedTreeUri).size
         } else 0
-        val dlCount = SafBackupFolderHelper.findStaticDownloadsBackupFilesBestEffort(appContext).size
-        return safCount + dlCount
+        val localCount = SafBackupFolderHelper.findAllLocalBackupFilesBestEffort(appContext).size
+        return safCount + localCount
     }
 
     private suspend fun tryAutoRestoreFromFolders(rawPhone: String, password: CharArray): Pair<Boolean, Int> {
@@ -245,9 +417,9 @@ class AuthPortalViewModel @Inject constructor(
         val safEntries = if (savedFolder != null && SafBackupFolderHelper.hasPersistedPermission(appContext, savedFolder.first)) {
             SafBackupFolderHelper.findBackupFiles(appContext, savedFolder.first).map { it to savedFolder }
         } else emptyList()
-        val dlEntries = SafBackupFolderHelper.findStaticDownloadsBackupFilesBestEffort(appContext)
+        val localEntries = SafBackupFolderHelper.findAllLocalBackupFilesBestEffort(appContext)
             .map { it to null }
-        val candidates = safEntries + dlEntries
+        val candidates = localEntries + safEntries
         if (candidates.isEmpty()) return false to 0
         for ((entry, folderMeta) in candidates) {
             val json = SafBackupFolderHelper.readBackupFile(appContext, entry.uri).getOrNull() ?: continue
@@ -270,6 +442,22 @@ class AuthPortalViewModel @Inject constructor(
 
     fun onNameChange(value: String) {
         _uiState.value = _uiState.value.copy(displayName = value, errorMessage = null)
+    }
+
+    fun onProfilePhotoPicked(uri: Uri) {
+        viewModelScope.launch {
+            ProfilePhotoHelper.loadAndEncodeAvatar(appContext, uri)
+                .onSuccess { b64 ->
+                    _uiState.value = _uiState.value.copy(profilePhotoBase64 = b64, errorMessage = null)
+                }
+                .onFailure { err ->
+                    _uiState.value = _uiState.value.copy(errorMessage = err.message ?: "Could not load selected photo.")
+                }
+        }
+    }
+
+    fun onRemoveProfilePhoto() {
+        _uiState.value = _uiState.value.copy(profilePhotoBase64 = null)
     }
 
     fun onPhoneChange(value: String) {
@@ -331,6 +519,7 @@ class AuthPortalViewModel @Inject constructor(
             }
 
             if (autoRestored) {
+                // Silent internal restore — no extra banners or prompts shown!
                 _uiState.value = _uiState.value.copy(
                     isBusy = false,
                     isAuthenticated = true,
@@ -338,21 +527,23 @@ class AuthPortalViewModel @Inject constructor(
                     isLocalRegistryEmpty = false,
                     passwordInput = "",
                     confirmPasswordInput = "",
+                    backupAttemptFailedRevealManual = false,
                     errorMessage = null,
-                    statusMessage = "Previous account & data restored automatically from backup!"
+                    statusMessage = null
                 )
             } else {
                 val hint = when {
                     !existsLocally && scannedCount == 0 ->
-                        "No backup file found automatically in Downloads/MoneyManagerBackups. Please tap 'Pick .mmbak' or 'Link Folder' below to choose your local backup file manually."
+                        "No backup file found in ${SafBackupFolderHelper.ROOT_BACKUP_DISPLAY_PATH}. Use 'Pick .mmbak' or 'Link Folder' below to choose your backup manually."
                     !existsLocally && scannedCount > 0 ->
-                        "Backup file(s) found in MoneyManagerBackups, but mobile number or password did not match. Verify details or pick your .mmbak file manually."
+                        "Invalid mobile number or password for the backup in ${SafBackupFolderHelper.ROOT_BACKUP_DISPLAY_PATH}. You can also pick another .mmbak file manually."
                     else -> result.exceptionOrNull()?.message ?: "Invalid mobile number or password."
                 }
                 _uiState.value = _uiState.value.copy(
                     isBusy = false,
                     passwordInput = "",
                     discoveredBackupCount = scannedCount.coerceAtLeast(_uiState.value.discoveredBackupCount),
+                    backupAttemptFailedRevealManual = !existsLocally,
                     errorMessage = hint
                 )
             }
@@ -395,6 +586,7 @@ class AuthPortalViewModel @Inject constructor(
             }
             if (backupExistsForSameUser) {
                 pwd.fill('\u0000')
+                // Silent internal restore directly without showing upload prompts or banners.
                 _uiState.value = _uiState.value.copy(
                     isBusy = false,
                     isAuthenticated = true,
@@ -402,8 +594,9 @@ class AuthPortalViewModel @Inject constructor(
                     isLocalRegistryEmpty = false,
                     passwordInput = "",
                     confirmPasswordInput = "",
+                    backupAttemptFailedRevealManual = false,
                     errorMessage = null,
-                    statusMessage = "Found your previous backup! Restored your existing account & all old data automatically."
+                    statusMessage = null
                 )
                 return@launch
             }
@@ -413,13 +606,17 @@ class AuthPortalViewModel @Inject constructor(
                     displayName = state.displayName,
                     rawPhone = state.phoneInput,
                     password = pwd,
-                    migrateLegacyDataIfPresent = state.migrateLegacyData
+                    migrateLegacyDataIfPresent = state.migrateLegacyData,
+                    profilePhotoBase64 = state.profilePhotoBase64
                 )
             } finally {
                 pwd.fill('\u0000')
             }
             result.onSuccess {
-                // Immediately write the initial encrypted .mmbak backup file into Downloads/MoneyManagerBackups!
+                // Immediately create Phone Storage/MoneyManagerBackUps/ and write the single lifetime backup file!
+                if (SafBackupFolderHelper.hasRootStorageAccess(appContext)) {
+                    SafBackupFolderHelper.ensureRootBackupDirExists(appContext)
+                }
                 if (financeRepository.autoBackupConfig.value.enabled) {
                     autoBackupCoordinator.flushIfPending()
                 }

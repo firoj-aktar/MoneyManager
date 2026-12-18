@@ -95,7 +95,8 @@ class AccountsViewModel @Inject constructor(
                     bankCode = input.bankCode,
                     autoDepositEnabled = input.autoDepositEnabled,
                     autoMonthlyDepositMinorUnits = autoAmountMinor,
-                    autoMonthlyDepositDay = autoDay
+                    autoMonthlyDepositDay = autoDay,
+                    includeInTotal = input.includeInTotal
                 )
             } else {
                 financeRepository.updateAccount(
@@ -108,7 +109,8 @@ class AccountsViewModel @Inject constructor(
                     bankCode = input.bankCode,
                     autoDepositEnabled = input.autoDepositEnabled,
                     autoMonthlyDepositMinorUnits = autoAmountMinor,
-                    autoMonthlyDepositDay = autoDay
+                    autoMonthlyDepositDay = autoDay,
+                    includeInTotal = input.includeInTotal
                 )
             }
             result.onSuccess {

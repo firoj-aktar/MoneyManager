@@ -1,6 +1,7 @@
 package com.moneymanager.app.feature.reminders
 
 import android.Manifest
+import android.app.TimePickerDialog
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -8,9 +9,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,17 +26,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,6 +62,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.moneymanager.app.core.common.DateTimeUtils
 import com.moneymanager.app.core.common.MoneyFormatter
+import com.moneymanager.app.core.data.PaymentReminderWorker
 import com.moneymanager.app.core.designsystem.AppColors
 import com.moneymanager.app.core.designsystem.AppTextField
 import com.moneymanager.app.core.designsystem.ColorfulBorderOptionChip
@@ -65,7 +70,6 @@ import com.moneymanager.app.core.designsystem.ColorfulDateFieldCard
 import com.moneymanager.app.core.designsystem.ColorfulDatePickerDialog
 import com.moneymanager.app.core.designsystem.CompactInteractiveDialog
 import com.moneymanager.app.core.designsystem.ConfirmDialog
-import com.moneymanager.app.core.designsystem.DynamicWrapExpandableChips
 import com.moneymanager.app.core.designsystem.EmptyStateView
 import com.moneymanager.app.core.designsystem.PremiumCard
 import com.moneymanager.app.core.designsystem.StatusPill
@@ -75,24 +79,17 @@ import com.moneymanager.app.core.model.CurrencyCode
 import com.moneymanager.app.core.model.DateFormatPreference
 import com.moneymanager.app.core.model.PaymentReminder
 import java.time.LocalDate
+import java.time.LocalTime
 
-private val REMINDER_TIME_SLOTS = listOf(
-    "07:00" to "7:00 AM",
-    "09:00" to "9:00 AM",
-    "12:00" to "12:00 PM",
-    "15:00" to "3:00 PM",
-    "18:00" to "6:00 PM",
-    "20:00" to "8:00 PM"
-)
+private val DEFAULT_SLOT_TEMPLATES = listOf("09:00", "12:00", "15:00", "18:00", "20:00", "21:30")
 
 @Composable
 fun RemindersScreen(
     state: RemindersUiState,
     onSetFilter: (ReminderFilter) -> Unit,
-    onSaveReminder: (existingId: String?, title: String, amountInput: String, dueDate: String, notifyTime: String, note: String) -> Unit,
+    onSaveReminder: (existingId: String?, title: String, amountInput: String, dueDate: String, notifyTimes: List<String>, note: String) -> Unit,
     onToggleDone: (PaymentReminder, Boolean) -> Unit,
     onDeleteReminder: (String) -> Unit,
-    onTestNotify: (PaymentReminder) -> Unit,
     onPostFeedback: (String) -> Unit,
     onConsumeFeedback: () -> Unit
 ) {
@@ -121,6 +118,7 @@ fun RemindersScreen(
     val dateFormat = state.settings.dateFormat
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             FloatingActionButton(
@@ -128,7 +126,8 @@ fun RemindersScreen(
                     editing = null
                     showEditor = true
                 },
-                containerColor = AppColors.Indigo,
+                shape = androidx.compose.foundation.shape.CircleShape,
+                containerColor = AppColors.Teal,
                 contentColor = Color.White
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = "Add reminder")
@@ -140,8 +139,8 @@ fun RemindersScreen(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
                 PremiumCard(containerColor = AppColors.DeepNavy) {
@@ -153,7 +152,7 @@ fun RemindersScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("My Payment Reminders", style = MaterialTheme.typography.titleMedium, color = Color.White)
                             Text(
-                                "${state.pendingCount} pending · ${state.overdueCount} overdue · 100% offline alerts",
+                                "${state.pendingCount} pending · ${state.overdueCount} overdue · Pick any future date & clock times",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color(0xFFCBD8E8)
                             )
@@ -177,7 +176,7 @@ fun RemindersScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = AppColors.Warning)
                             Text(
-                                "Allow notifications so your phone alerts you on loan, bill & due dates.",
+                                "Allow notifications so your phone alerts you on scheduled dates & clock times.",
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.weight(1f)
                             )
@@ -198,14 +197,11 @@ fun RemindersScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     ReminderFilter.entries.forEach { f ->
-                        FilterChip(
+                        ColorfulBorderOptionChip(
+                            label = f.label,
                             selected = state.filter == f,
-                            onClick = { onSetFilter(f) },
-                            label = { Text(f.label) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = AppColors.Indigo,
-                                selectedLabelColor = Color.White
-                            )
+                            accent = AppColors.Indigo,
+                            onClick = { onSetFilter(f) }
                         )
                     }
                 }
@@ -216,7 +212,7 @@ fun RemindersScreen(
                     PremiumCard {
                         EmptyStateView(
                             title = "No Reminders Here",
-                            subtitle = "Set a notification reminder to pay someone, pay a loan / EMI, or pay a bill till a chosen date.",
+                            subtitle = "Schedule a future date and 1–6 custom clock times to get reminded offline.",
                             actionLabel = "Add Reminder",
                             onAction = { editing = null; showEditor = true }
                         )
@@ -229,15 +225,6 @@ fun RemindersScreen(
                         currency = currency,
                         dateFormat = dateFormat,
                         onToggleDone = { onToggleDone(rem, it) },
-                        onNotifyNow = {
-                            if (!LocalNotificationHelper.hasNotificationPermission(context) &&
-                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                            ) {
-                                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            } else {
-                                onTestNotify(rem)
-                            }
-                        },
                         onEdit = { editing = rem; showEditor = true },
                         onDelete = { deleteTarget = rem }
                     )
@@ -254,14 +241,14 @@ fun RemindersScreen(
             currency = currency,
             dateFormat = dateFormat,
             onDismiss = { showEditor = false },
-            onSave = { title, amt, due, time, note ->
+            onSave = { title, amt, due, times, note ->
                 if (!LocalNotificationHelper.hasNotificationPermission(context) &&
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
                 ) {
                     notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
                 showEditor = false
-                onSaveReminder(editing?.reminderId, title, amt, due, time, note)
+                onSaveReminder(editing?.reminderId, title, amt, due, times, note)
             }
         )
     }
@@ -269,7 +256,7 @@ fun RemindersScreen(
     deleteTarget?.let { rem ->
         ConfirmDialog(
             title = "Delete '${rem.title}'?",
-            message = "This cancels the scheduled offline notification alert.",
+            message = "This cancels all scheduled offline notification alerts for this reminder.",
             confirmText = "Delete",
             isDestructive = true,
             onConfirm = {
@@ -287,7 +274,6 @@ private fun ReminderRowCard(
     currency: CurrencyCode,
     dateFormat: DateFormatPreference,
     onToggleDone: (Boolean) -> Unit,
-    onNotifyNow: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -301,7 +287,8 @@ private fun ReminderRowCard(
         isToday -> AppColors.Warning
         else -> AppColors.Indigo
     }
-    val timeLabel = REMINDER_TIME_SLOTS.find { it.first == reminder.notifyTime }?.second ?: reminder.notifyTime
+    val slots = PaymentReminderWorker.effectiveNotifyTimes(reminder)
+    val timeSummary = slots.joinToString(", ") { PaymentReminderWorker.formatTime12h(it) }
 
     PremiumCard(contentPadding = PaddingValues(12.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -322,7 +309,7 @@ private fun ReminderRowCard(
                         textDecoration = if (reminder.isDone) TextDecoration.LineThrough else null
                     )
                     Text(
-                        text = "Till ${DateTimeUtils.formatDate(reminder.dueDate, dateFormat)} · $timeLabel",
+                        text = "On ${DateTimeUtils.formatDate(reminder.dueDate, dateFormat)} · ${slots.size}x ($timeSummary)",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -358,15 +345,6 @@ private fun ReminderRowCard(
                     color = statusColor
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(
-                        onClick = onNotifyNow,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier.heightIn(min = 30.dp)
-                    ) {
-                        Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Alert Now", style = MaterialTheme.typography.labelSmall)
-                    }
                     IconButton(onClick = onEdit, modifier = Modifier.size(30.dp)) {
                         Icon(Icons.Rounded.Edit, contentDescription = "Edit reminder", modifier = Modifier.size(16.dp))
                     }
@@ -379,22 +357,38 @@ private fun ReminderRowCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AddEditReminderDialog(
     existing: PaymentReminder?,
     currency: CurrencyCode,
     dateFormat: DateFormatPreference,
     onDismiss: () -> Unit,
-    onSave: (title: String, amountInput: String, dueDate: String, notifyTime: String, note: String) -> Unit
+    onSave: (title: String, amountInput: String, dueDate: String, notifyTimes: List<String>, note: String) -> Unit
 ) {
+    val context = LocalContext.current
     var title by remember { mutableStateOf(existing?.title ?: "") }
     var amount by remember {
         mutableStateOf(existing?.amountMinorUnits?.let { MoneyFormatter.minorToEditableString(it) } ?: "")
     }
-    var dueDate by remember { mutableStateOf(existing?.dueDate ?: LocalDate.now().plusDays(1).toString()) }
-    var notifyTime by remember { mutableStateOf(existing?.notifyTime ?: "09:00") }
+    var dueDate by remember {
+        val initialDue = existing?.dueDate?.let { DateTimeUtils.parseLocalDate(it) }
+        val safeDue = if (initialDue != null && !initialDue.isBefore(LocalDate.now())) initialDue
+        else LocalDate.now().plusDays(1)
+        mutableStateOf(safeDue.toString())
+    }
+    var notifyTimes by remember {
+        mutableStateOf(
+            if (existing != null) PaymentReminderWorker.effectiveNotifyTimes(existing)
+            else listOf("09:00")
+        )
+    }
     var note by remember { mutableStateOf(existing?.note ?: "") }
     var showDatePicker by remember { mutableStateOf(false) }
+
+    val futureValidationError = remember(dueDate, notifyTimes) {
+        PaymentReminderWorker.validateFutureDateTime(dueDate, notifyTimes)
+    }
 
     CompactInteractiveDialog(
         title = if (existing == null) "Set Payment Reminder" else "Edit Reminder",
@@ -402,8 +396,8 @@ private fun AddEditReminderDialog(
         headerGradientColors = listOf(AppColors.DeepNavy, AppColors.Indigo),
         confirmButton = {
             Button(
-                onClick = { onSave(title, amount, dueDate, notifyTime, note) },
-                enabled = title.isNotBlank(),
+                onClick = { onSave(title, amount, dueDate, notifyTimes, note) },
+                enabled = title.isNotBlank() && futureValidationError == null,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                 modifier = Modifier.heightIn(min = 36.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.Indigo)
@@ -417,7 +411,10 @@ private fun AddEditReminderDialog(
             ) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
         }
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             AppTextField(
                 value = title,
                 onValueChange = { title = it },
@@ -434,35 +431,102 @@ private fun AddEditReminderDialog(
                 modifier = Modifier.fillMaxWidth()
             )
             ColorfulDateFieldCard(
-                label = "Remind Till / On Date",
+                label = "Future Reminder Date",
                 dateIso = dueDate,
                 dateFormat = dateFormat,
                 accent = AppColors.Indigo,
                 onClick = { showDatePicker = true }
             )
-            Text("Alert Time", style = MaterialTheme.typography.labelMedium)
-            DynamicWrapExpandableChips(
-                items = REMINDER_TIME_SLOTS,
-                initialVisibleCount = REMINDER_TIME_SLOTS.size,
-                horizontalSpacing = 7.dp,
-                verticalSpacing = 7.dp,
-                accentColor = AppColors.Indigo
-            ) { (value, label) ->
-                val slotColor = when (value) {
-                    "07:00" -> Color(0xFFEA580C)
-                    "09:00" -> Color(0xFF0284C7)
-                    "12:00" -> Color(0xFFD97706)
-                    "15:00" -> Color(0xFF0D9488)
-                    "18:00" -> Color(0xFF7C3AED)
-                    else -> Color(0xFF4F46E5)
+
+            Text(
+                "Alerts per day (1–6 exact clock times)",
+                style = MaterialTheme.typography.labelMedium
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                (1..6).forEach { count ->
+                    ColorfulBorderOptionChip(
+                        label = "${count}x",
+                        selected = notifyTimes.size == count,
+                        accent = AppColors.Indigo,
+                        onClick = {
+                            val current = notifyTimes.toMutableList()
+                            while (current.size < count) {
+                                val nextDefault = DEFAULT_SLOT_TEMPLATES.firstOrNull { it !in current }
+                                    ?: PaymentReminderWorker.formatTime24h(
+                                        (LocalTime.now().hour + current.size + 1) % 24,
+                                        0
+                                    )
+                                current.add(nextDefault)
+                            }
+                            notifyTimes = current.take(count)
+                        }
+                    )
                 }
-                ColorfulBorderOptionChip(
-                    label = label,
-                    selected = notifyTime == value,
-                    accent = slotColor,
-                    onClick = { notifyTime = value }
+            }
+
+            Text(
+                "Tap any slot to pick exact hour & minute from clock",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                notifyTimes.forEachIndexed { idx, slot ->
+                    ColorfulBorderOptionChip(
+                        label = "#${idx + 1} · ${PaymentReminderWorker.formatTime12h(slot)}",
+                        selected = true,
+                        accent = listOf(
+                            Color(0xFF0284C7),
+                            Color(0xFF0D9488),
+                            Color(0xFF7C3AED),
+                            Color(0xFFD97706),
+                            Color(0xFFEA580C),
+                            Color(0xFF4F46E5)
+                        )[idx % 6],
+                        leadingContent = {
+                            Icon(
+                                Icons.Rounded.Schedule,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = Color.White
+                            )
+                        },
+                        showCheckWhenSelected = false,
+                        onClick = {
+                            val parsed = PaymentReminderWorker.parseNotifyTime(slot)
+                            TimePickerDialog(
+                                context,
+                                { _, h, m ->
+                                    val picked = PaymentReminderWorker.formatTime24h(h, m)
+                                    notifyTimes = notifyTimes.toMutableList().also { list ->
+                                        list[idx] = picked
+                                    }
+                                },
+                                parsed.hour,
+                                parsed.minute,
+                                false
+                            ).show()
+                        }
+                    )
+                }
+            }
+
+            if (futureValidationError != null) {
+                Text(
+                    text = futureValidationError,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = AppColors.Expense
                 )
             }
+
             AppTextField(
                 value = note,
                 onValueChange = { note = it },

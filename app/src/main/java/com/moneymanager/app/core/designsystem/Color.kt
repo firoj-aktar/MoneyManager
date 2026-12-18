@@ -3,45 +3,52 @@ package com.moneymanager.app.core.designsystem
 import androidx.compose.ui.graphics.Color
 
 object AppColors {
-    // Primary Brand Colors — Vibrant Deep Navy → Royal Blue → Teal
-    val DeepNavy = Color(0xFF102A4C)
-    val DeepNavyLight = Color(0xFF1E4976)
-    val DeepNavyDark = Color(0xFF091B33)
-    val Teal = Color(0xFF0FA9A3)
-    val TealLight = Color(0xFF2DD4CF)
-    val TealContainer = Color(0xFFDCF7F5)
-    val Indigo = Color(0xFF4F46E5)
-    val IndigoSoft = Color(0xFFEEF2FF)
-    val Emerald = Color(0xFF10B981)
+    // Primary Brand Colors — Iconic PhonePe-Inspired Royal Purple & Pure White
+    val DeepNavy = Color(0xFF2D0A54)        // Deep Royal Purple
+    val DeepNavyLight = Color(0xFF4F1D8A)   // Mid Royal Purple
+    val DeepNavyDark = Color(0xFF1B0436)    // Deep Plum
+    val Teal = Color(0xFF5F259F)            // Signature Vibrant Purple (primary action, circles, center +)
+    val TealLight = Color(0xFFC084FC)       // Luminous Lavender Accent
+    val TealContainer = Color(0xFFF2ECF9)   // Soft Lavender Pill Tint
+    val Indigo = Color(0xFF7B2CBF)          // Bright Electric Violet
+    val IndigoSoft = Color(0xFFF4EEFC)
+    val Emerald = Color(0xFF00994C)         // PhonePe Credit / Badge Green
     val Amber = Color(0xFFF59E0B)
-    val Rose = Color(0xFFF43F5E)
-    val HeaderGradient = listOf(Color(0xFF0E2949), Color(0xFF164A6E), Color(0xFF0F8C8F))
-    val DarkHeaderGradient = listOf(Color(0xFF0B1C33), Color(0xFF123554), Color(0xFF0D646B))
+    val Rose = Color(0xFFE11D48)
+    val Obsidian = Color(0xFF1E0538)
+    val ObsidianCard = Color(0xFF2A094A)
+    val PhonePeGlow = Color(0xFFC04BFF)     // Bright Magenta-Lavender Banner Glow
+    val SoftStrip = Color(0xFFF5F4F8)       // Screenshot 2 Month Strip Gray-Lavender
+    val SearchPillBg = Color(0xFFF3EFF8)    // Screenshot 2 Soft Lavender Search Pill
+    val HeaderGradient = listOf(Color(0xFF5A0A7A), Color(0xFF330754), Color(0xFF1B0430))
+    val DarkHeaderGradient = listOf(Color(0xFF2E0542), Color(0xFF1C042B), Color(0xFF10021A))
+    val HeroCardGradient = listOf(Color(0xFF6B118E), Color(0xFF3D0961), Color(0xFF1C0430))
+    val EmeraldGradient = listOf(Color(0xFF7B2CBF), Color(0xFF5F259F))
 
-    // Light Theme Surfaces (soft sky-tinted canvas so shadowed white cards pop!)
-    val LightBackground = Color(0xFFEEF2F8)
+    // Light Theme Surfaces — Pure crisp white canvas with hairline gray dividers (PhonePe style!)
+    val LightBackground = Color(0xFFFFFFFF)
     val LightSurface = Color(0xFFFFFFFF)
-    val LightSurfaceVariant = Color(0xFFE7EDF6)
-    val LightOutline = Color(0xFFD2DCEB)
-    val LightTextPrimary = Color(0xFF0F172A)
-    val LightTextSecondary = Color(0xFF4E5D78)
+    val LightSurfaceVariant = Color(0xFFF4F2F8)
+    val LightOutline = Color(0xFFECEAF0)
+    val LightTextPrimary = Color(0xFF111827)
+    val LightTextSecondary = Color(0xFF6B7280)
 
-    // Dark Theme Surfaces (deep slate-navy with crisp readable text)
-    val DarkBackground = Color(0xFF091220)
-    val DarkSurface = Color(0xFF122136)
-    val DarkSurfaceVariant = Color(0xFF1B2E4B)
-    val DarkOutline = Color(0xFF2B4263)
-    val DarkTextPrimary = Color(0xFFF1F5F9)
-    val DarkTextSecondary = Color(0xFF9FB2CC)
+    // Dark Theme Surfaces — Deep royal violet-black
+    val DarkBackground = Color(0xFF0E0A17)
+    val DarkSurface = Color(0xFF181226)
+    val DarkSurfaceVariant = Color(0xFF241B38)
+    val DarkOutline = Color(0xFF32264C)
+    val DarkTextPrimary = Color(0xFFF8FAFC)
+    val DarkTextSecondary = Color(0xFFA79BBF)
 
     // Semantic Financial Colors
-    val Income = Color(0xFF10A865)
-    val IncomeSoft = Color(0xFFE2F8EE)
-    val Expense = Color(0xFFE5484D)
-    val ExpenseSoft = Color(0xFFFDE8E9)
-    val Savings = Color(0xFF3B82F6)
-    val SavingsSoft = Color(0xFFE8F1FE)
+    val Income = Color(0xFF00994C)          // Exact PhonePe "+ ₹300" credit green
+    val IncomeSoft = Color(0xFFE6F6EE)
+    val Expense = Color(0xFFD92D20)
+    val ExpenseSoft = Color(0xFFFEECEB)
+    val Savings = Color(0xFF5F259F)
+    val SavingsSoft = Color(0xFFF2ECF9)
     val Warning = Color(0xFFF59E0B)
-    val WarningSoft = Color(0xFFFEF4DC)
-    val Transfer = Color(0xFF6366F1)
+    val WarningSoft = Color(0xFFFEF6DF)
+    val Transfer = Color(0xFF7C3AED)
 }

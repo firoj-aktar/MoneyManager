@@ -1,6 +1,9 @@
 package com.moneymanager.app.feature.transactions
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,9 +22,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -29,6 +35,7 @@ import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
@@ -38,11 +45,13 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,7 +61,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.moneymanager.app.core.common.DateTimeUtils
@@ -103,7 +115,9 @@ fun TransactionsScreen(
     onToggleLoanVisibility: (String) -> Unit = {},
     onToggleMessVisibility: () -> Unit = {},
     onOpenFriends: () -> Unit = {},
-    onOpenMess: () -> Unit = {}
+    onEditLoan: (String) -> Unit = {},
+    onOpenMess: () -> Unit = {},
+    onOpenReports: () -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     var showSortMenu by remember { mutableStateOf(false) }
@@ -113,6 +127,7 @@ fun TransactionsScreen(
     var pendingDeleteId by remember { mutableStateOf<String?>(null) }
     // Single top eye toggle — defaults to Show mode (false); controls ALL amounts below!
     var hideAllAmounts by remember { mutableStateOf(false) }
+    var showFiltersPanel by remember { mutableStateOf(false) }
 
     if (!state.isLoaded) {
         LoadingView()
@@ -133,11 +148,11 @@ fun TransactionsScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Header + Search
+        // PhonePe History Header: Soft Lavender Pill Search Bar + Filter Sliders + Eye + Sort (Screenshot 2!)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -145,14 +160,41 @@ fun TransactionsScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                AppSearchField(
-                    value = state.query.searchQuery,
-                    onValueChange = onSearchChange,
-                    placeholderText = strings.searchPlaceholderTx,
-                    modifier = Modifier.weight(1f)
-                )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        AppSearchField(
+                            value = state.query.searchQuery,
+                            onValueChange = onSearchChange,
+                            placeholderText = "Search"
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(22.dp)
+                            .background(MaterialTheme.colorScheme.outline)
+                    )
+                    IconButton(
+                        onClick = { showFiltersPanel = !showFiltersPanel },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = "Toggle filters",
+                            tint = if (showFiltersPanel || hasActiveFilter) AppColors.Teal else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
                 IconButton(
-                    onClick = { hideAllAmounts = !hideAllAmounts }
+                    onClick = { hideAllAmounts = !hideAllAmounts },
+                    modifier = Modifier.size(36.dp)
                 ) {
                     Icon(
                         imageVector = if (hideAllAmounts) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
@@ -161,7 +203,7 @@ fun TransactionsScreen(
                     )
                 }
                 Box {
-                    IconButton(onClick = { showSortMenu = true }) {
+                    IconButton(onClick = { showSortMenu = true }, modifier = Modifier.size(36.dp)) {
                         Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Sort transactions")
                     }
                     DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
@@ -182,6 +224,71 @@ fun TransactionsScreen(
                 }
             }
 
+            // Spend Insights card (PhonePe Screenshot 2 style!)
+            if (!showFiltersPanel && !hasActiveFilter) {
+                Surface(
+                    onClick = onOpenReports,
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 2.dp,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Spend Insights",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.onSurface),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.ArrowForward,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.surface,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "View charts, trends & category breakdown",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.radialGradient(
+                                        listOf(Color(0xFFFFD6A5), Color(0xFFE9D5FF), Color(0xFF9333EA).copy(alpha = 0.25f))
+                                    )
+                                )
+                        )
+                    }
+                }
+            }
+
+            // Expandable 2-Tier Wrapped Filter Panel (zero horizontal scroll!)
+            if (showFiltersPanel || hasActiveFilter) {
             // Filter Tier 1: Primary Type Selector (wrapped FlowRow — zero horizontal scroll)
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -353,6 +460,7 @@ fun TransactionsScreen(
                     }
                 }
             }
+            }
         }
 
         if (state.unifiedEntries.isEmpty()) {
@@ -376,8 +484,8 @@ fun TransactionsScreen(
             }
 
             LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                contentPadding = PaddingValues(top = 0.dp, bottom = 92.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 grouped.forEach { (groupKey, itemsInGroup) ->
                     item(key = "hdr_$groupKey") {
@@ -386,12 +494,40 @@ fun TransactionsScreen(
                         } else {
                             DateTimeUtils.friendlyDateHeader(groupKey, state.settings.dateFormat)
                         }
-                        Text(
-                            text = headerText,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
-                        )
+                        val groupTotal = itemsInGroup.fold(0L) { acc, e ->
+                            acc + e.amountMinorUnits
+                        }
+                        // PhonePe Screenshot 2 full-width soft gray-lavender date/month bar
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = headerText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = if (hideAllAmounts) "${state.settings.currency.symbol}••••"
+                                    else MoneyFormatter.format(groupTotal, state.settings.currency),
+                                    style = MaterialTheme.typography.titleSmall.tabular(),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(Modifier.width(2.dp))
+                                Icon(
+                                    Icons.Rounded.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
                     }
                     items(itemsInGroup, key = { it.entryKey }) { entry ->
                         when (entry) {
@@ -438,7 +574,7 @@ fun TransactionsScreen(
                                     account = acc,
                                     isHidden = hideAllAmounts,
                                     onToggleMask = { hideAllAmounts = !hideAllAmounts },
-                                    onClick = onOpenFriends
+                                    onClick = { onEditLoan(loan.loanId) }
                                 )
                             }
 
@@ -462,7 +598,7 @@ fun TransactionsScreen(
                                     account = acc,
                                     isHidden = hideAllAmounts,
                                     onToggleMask = { hideAllAmounts = !hideAllAmounts },
-                                    onClick = onOpenFriends
+                                    onClick = { onEditLoan(loan.loanId) }
                                 )
                             }
 
@@ -664,34 +800,86 @@ fun UnifiedExternalEntryCard(
     onToggleMask: () -> Unit,
     onClick: () -> Unit
 ) {
-    PremiumCard(onClick = onClick, contentPadding = PaddingValues(12.dp)) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable { onClick() }
+    ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconBadge(
-                icon = icon,
-                tint = badgeColor,
-                size = 42.dp
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = badgeColor,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = badgeLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = badgeColor,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = if (isHidden) "${currency.symbol}••••" else amountText,
+                        style = MaterialTheme.typography.titleSmall.tabular(),
+                        fontWeight = FontWeight.Bold,
+                        color = amountColor
+                    )
+                    IconButton(
+                        onClick = onToggleMask,
+                        modifier = Modifier.size(24.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            contentDescription = if (isHidden) "Show amount" else "Hide amount",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        text = trailingLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    StatusPill(label = badgeLabel, color = badgeColor)
-                }
-                Spacer(Modifier.height(2.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
                     if (account != null) {
                         BankLogoBadge(
                             bankCode = account.bankCode,
@@ -699,46 +887,16 @@ fun UnifiedExternalEntryCard(
                             accountType = account.accountType,
                             fallbackColor = account.accountColor,
                             cashIconKey = account.accountIcon,
-                            size = 15.dp
+                            size = 16.dp
                         )
-                        Spacer(Modifier.width(4.dp))
                     }
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            Spacer(Modifier.width(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = if (isHidden) "${currency.symbol}••••" else amountText,
-                        style = MaterialTheme.typography.titleSmall.tabular(),
-                        color = amountColor
-                    )
-                    Text(
-                        text = trailingLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                IconButton(
-                    onClick = onToggleMask,
-                    modifier = Modifier.size(28.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                        contentDescription = if (isHidden) "Show amount" else "Hide amount",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
-                    )
                 }
             }
         }
+        HorizontalDivider(
+            modifier = Modifier.padding(start = 74.dp),
+            color = MaterialTheme.colorScheme.outline
+        )
     }
 }
 

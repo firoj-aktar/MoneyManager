@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.moneymanager.app.core.model.Account
 import com.moneymanager.app.core.model.AccountType
 import com.moneymanager.app.core.model.IndianBankCatalog
 
@@ -264,6 +265,54 @@ fun AccountTypeHighlightBadge(
                 color = if (isCard) Color.White else accent,
                 maxLines = 1
             )
+        }
+    }
+}
+
+/**
+ * Returns a distinct, rich multi-stop card gradient for each bank, wallet, credit card, or cash account
+ * so every card in Check Balance and Home looks unmistakable and vibrant.
+ */
+fun bankCardGradient(account: Account): List<Color> {
+    if (account.accountType == AccountType.CASH || account.bankCode?.equals("cash", ignoreCase = true) == true) {
+        return listOf(Color(0xFF047857), Color(0xFF065F46), Color(0xFF022C22))
+    }
+    if (account.accountType == AccountType.CREDIT_CARD) {
+        return listOf(Color(0xFF4C1D95), Color(0xFF6D28D9), Color(0xFF1E1B4B))
+    }
+    return when (account.bankCode?.lowercase()) {
+        "axis" -> listOf(Color(0xFF97144D), Color(0xFF6E0E38), Color(0xFF3F0720))
+        "sbi" -> listOf(Color(0xFF1D4ED8), Color(0xFF1E3A8A), Color(0xFF0C235A))
+        "hdfc" -> listOf(Color(0xFF004C8F), Color(0xFF0F2C59), Color(0xFF8C1D2C))
+        "icici" -> listOf(Color(0xFFD9531E), Color(0xFF9A3412), Color(0xFF3B1510))
+        "boi" -> listOf(Color(0xFF0284C7), Color(0xFF0369A1), Color(0xFFC2410C))
+        "uco" -> listOf(Color(0xFF0369A1), Color(0xFF1D4ED8), Color(0xFFB45309))
+        "pnb" -> listOf(Color(0xFFA20A3A), Color(0xFF7A072B), Color(0xFF926800))
+        "kotak" -> listOf(Color(0xFFDC2626), Color(0xFF991B1B), Color(0xFF1E293B))
+        "bob", "baroda" -> listOf(Color(0xFFEA580C), Color(0xFFC2410C), Color(0xFF431407))
+        "canara" -> listOf(Color(0xFF0284C7), Color(0xFF075985), Color(0xFFCA8A04))
+        "union" -> listOf(Color(0xFF0F4C81), Color(0xFF1D4ED8), Color(0xFFB91C1C))
+        "indusind" -> listOf(Color(0xFF831843), Color(0xFF500724), Color(0xFF1E1B4B))
+        "idfc" -> listOf(Color(0xFF9B1B30), Color(0xFF6B0F1A), Color(0xFF2D0A10))
+        "yes" -> listOf(Color(0xFF1E40AF), Color(0xFF004C8F), Color(0xFFBE123C))
+        "federal" -> listOf(Color(0xFF1D4ED8), Color(0xFF1E3A8A), Color(0xFFD97706))
+        "slice" -> listOf(Color(0xFF7E22CE), Color(0xFF581C87), Color(0xFF3B0764))
+        "paytm" -> listOf(Color(0xFF0284C7), Color(0xFF0369A1), Color(0xFF002E6E))
+        "phonepe" -> listOf(Color(0xFF6D28D9), Color(0xFF5F259F), Color(0xFF2E1065))
+        "gpay" -> listOf(Color(0xFF1D4ED8), Color(0xFF0D9488), Color(0xFF065F46))
+        else -> {
+            val base = Color(account.accountColor)
+            val darker = Color(
+                red = (base.red * 0.45f).coerceIn(0f, 1f),
+                green = (base.green * 0.45f).coerceIn(0f, 1f),
+                blue = (base.blue * 0.55f).coerceIn(0f, 1f)
+            )
+            val mid = Color(
+                red = (base.red * 0.72f).coerceIn(0f, 1f),
+                green = (base.green * 0.72f).coerceIn(0f, 1f),
+                blue = (base.blue * 0.78f).coerceIn(0f, 1f)
+            )
+            listOf(base, mid, darker)
         }
     }
 }

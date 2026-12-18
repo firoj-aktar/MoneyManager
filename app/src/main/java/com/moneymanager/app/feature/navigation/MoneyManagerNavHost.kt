@@ -1,15 +1,21 @@
 package com.moneymanager.app.feature.navigation
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -17,29 +23,44 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.Backup
-import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Savings
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -55,6 +76,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
@@ -74,6 +96,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -87,9 +110,15 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.moneymanager.app.core.common.DateTimeUtils
 import com.moneymanager.app.core.designsystem.AppColors
+import com.moneymanager.app.core.designsystem.AppTextField
+import com.moneymanager.app.core.designsystem.CompactInteractiveDialog
 import com.moneymanager.app.core.designsystem.ConfirmDialog
 import com.moneymanager.app.core.designsystem.LocalAppStrings
+import com.moneymanager.app.core.device.UserProfileAvatar
 import com.moneymanager.app.core.model.ThemeMode
+import com.moneymanager.app.feature.help.HelpGuideScreen
+import com.moneymanager.app.feature.search.GlobalSearchScreen
+import com.moneymanager.app.feature.search.GlobalSearchViewModel
 import com.moneymanager.app.feature.accounts.AccountsScreen
 import com.moneymanager.app.feature.accounts.AccountsViewModel
 import com.moneymanager.app.feature.backup.BackupScreen
@@ -133,37 +162,34 @@ fun MoneyManagerNavHost() {
     val scope = rememberCoroutineScope()
     val strings = LocalAppStrings.current
     var showDrawerLogoutConfirm by remember { mutableStateOf(false) }
+    var showHeaderProfileDialog by remember { mutableStateOf(false) }
+    val headerAvatarPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) shellViewModel.updateProfilePhoto(uri)
+    }
 
-    val isTopLevel = currentRoute in setOf(
-        AppRoutes.DASHBOARD,
-        AppRoutes.TRANSACTIONS,
-        AppRoutes.TRANSACTIONS_BY_ACCOUNT,
-        AppRoutes.BUDGETS,
-        AppRoutes.REPORTS,
-        AppRoutes.SETTINGS
-    )
+    val showBottomBar = true
 
-    val showFab = currentRoute in setOf(
-        AppRoutes.DASHBOARD,
-        AppRoutes.TRANSACTIONS,
-        AppRoutes.TRANSACTIONS_BY_ACCOUNT
-    )
+    val showFab = false // Center PhonePe purple circle handles Add Transaction across top-level tabs!
 
     val topBarTitle = when (currentRoute) {
         AppRoutes.DASHBOARD -> strings.appName
-        AppRoutes.TRANSACTIONS, AppRoutes.TRANSACTIONS_BY_ACCOUNT -> strings.navTransactions
+        AppRoutes.TRANSACTIONS, AppRoutes.TRANSACTIONS_BY_ACCOUNT -> "History"
         AppRoutes.ADD_TRANSACTION -> strings.titleAddEditTx
         AppRoutes.BUDGETS -> strings.titleBudgets
         AppRoutes.REPORTS -> strings.titleReports
         AppRoutes.SETTINGS -> strings.navSettings
-        AppRoutes.ACCOUNTS -> strings.titleAccounts
+        AppRoutes.ACCOUNTS -> "Check Balance"
         AppRoutes.FRIENDS -> strings.titleLentBorrow
         AppRoutes.MESS -> strings.titleGroupCollections
         AppRoutes.CATEGORIES -> strings.titleCategories
         AppRoutes.GOALS -> strings.titleGoals
         AppRoutes.RECURRING -> strings.titleRecurring
-        AppRoutes.REMINDERS -> strings.titleReminders
+        AppRoutes.REMINDERS -> "Alerts & Reminders"
         AppRoutes.BACKUP -> strings.titleBackup
+        AppRoutes.SEARCH -> "Global Search"
+        AppRoutes.HELP -> "App Guide & Help"
         else -> strings.appName
     }
 
@@ -226,140 +252,219 @@ fun MoneyManagerNavHost() {
             )
         }
     ) {
+        val isHome = currentRoute == AppRoutes.DASHBOARD
+        val headerInitials = shellState.activeUser?.displayName
+            ?.trim()
+            ?.split(Regex("\\s+"))
+            ?.filter { it.isNotEmpty() }
+            ?.take(2)
+            ?.joinToString("") { it.first().uppercase() }
+            ?.ifBlank { "MM" } ?: "MM"
+
         Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
             topBar = {
-                // Fixed global gradient header with shadow visible across EVERY screen in the app.
+                // PhonePe-style header:
+                // - On Home: Royal Deep Purple seamless top bar with User Avatar + tiny corner menu badge (Screenshot 1!)
+                // - On History / Check Balance / other screens: Pure crisp Surface header with bold dark title (Screenshots 2 & 3!)
                 Surface(
-                    shadowElevation = 8.dp,
-                    color = Color.Transparent
+                    shadowElevation = 0.dp,
+                    color = if (isHome) Color(0xFF5A0A7A) else MaterialTheme.colorScheme.surface
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Brush.horizontalGradient(AppColors.HeaderGradient))
-                    ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         TopAppBar(
                             navigationIcon = {
-                                IconButton(
-                                    onClick = { scope.launch { drawerState.open() } },
-                                    modifier = Modifier
-                                        .padding(start = 4.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.14f))
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Menu,
-                                        contentDescription = "Open menu"
-                                    )
-                                }
-                            },
-                            title = {
-                                Column {
-                                    Text(
-                                        text = topBarTitle,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    shellState.activeUser?.let { user ->
-                                        Text(
-                                            text = "Hi, ${user.displayName} · ${user.maskedPhone}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color(0xFFCDE7EC),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                if (isHome) {
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(start = 12.dp)
+                                            .size(40.dp)
+                                            .clickable { scope.launch { drawerState.open() } }
+                                    ) {
+                                        UserProfileAvatar(
+                                            displayName = shellState.activeUser?.displayName.orEmpty().ifBlank { headerInitials },
+                                            photoBase64 = shellState.settings.profilePhotoBase64,
+                                            size = 38.dp,
+                                            backgroundColor = Color.White,
+                                            contentColor = AppColors.Teal,
+                                            borderColor = AppColors.TealLight
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .align(Alignment.BottomEnd)
+                                                .clip(CircleShape)
+                                                .background(Color.White)
+                                                .border(1.dp, AppColors.Teal, CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Menu,
+                                                contentDescription = "Open menu",
+                                                tint = AppColors.Teal,
+                                                modifier = Modifier.size(10.dp)
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    IconButton(
+                                        onClick = { scope.launch { drawerState.open() } },
+                                        modifier = Modifier.padding(start = 4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Menu,
+                                            contentDescription = "Open menu",
+                                            tint = MaterialTheme.colorScheme.onSurface
                                         )
                                     }
                                 }
                             },
+                            title = {
+                                Text(
+                                    text = if (isHome) {
+                                        shellState.activeUser?.displayName?.ifBlank { strings.appName } ?: strings.appName
+                                    } else topBarTitle,
+                                    style = if (isHome) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isHome) Color.White else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(start = if (isHome) 8.dp else 0.dp)
+                                )
+                            },
                             actions = {
+                                val iconTint = if (isHome) Color.White else MaterialTheme.colorScheme.onSurface
+                                // Right-side header: strictly "?" Help Guide + Logged-in User Profile Avatar
                                 IconButton(
-                                    onClick = { shellViewModel.cycleThemeMode() },
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.12f))
+                                    onClick = { navigateDetail(AppRoutes.HELP) },
+                                    modifier = Modifier.size(38.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = when (shellState.settings.themeMode) {
-                                            ThemeMode.LIGHT -> Icons.Rounded.LightMode
-                                            ThemeMode.DARK -> Icons.Rounded.DarkMode
-                                            ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
-                                        },
-                                        contentDescription = "Switch theme mode"
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (isHome) Color.White.copy(alpha = 0.18f)
+                                                else Color(0xFF2563EB).copy(alpha = 0.12f)
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
+                                            contentDescription = "Help & App Guide",
+                                            tint = if (isHome) Color.White else Color(0xFF2563EB),
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
                                 }
-                                Spacer(Modifier.width(6.dp))
-                                IconButton(
-                                    onClick = { shellViewModel.lockVault() },
+                                Box(
                                     modifier = Modifier
-                                        .padding(end = 6.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.12f))
+                                        .padding(start = 2.dp, end = 12.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Lock,
-                                        contentDescription = "Lock vault"
+                                    UserProfileAvatar(
+                                        displayName = shellState.activeUser?.displayName.orEmpty().ifBlank { headerInitials },
+                                        photoBase64 = shellState.settings.profilePhotoBase64,
+                                        size = 34.dp,
+                                        backgroundColor = if (isHome) Color.White else AppColors.Teal.copy(alpha = 0.14f),
+                                        contentColor = AppColors.Teal,
+                                        borderColor = if (isHome) AppColors.TealLight else AppColors.Teal,
+                                        onClick = { showHeaderProfileDialog = true }
                                     )
                                 }
                             },
                             colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = Color.Transparent,
-                                titleContentColor = Color.White,
-                                navigationIconContentColor = Color.White,
-                                actionIconContentColor = Color.White
+                                containerColor = Color.Transparent
                             )
                         )
+                        if (!isHome) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+                        }
                     }
                 }
             },
             bottomBar = {
-                if (isTopLevel) {
+                if (showBottomBar) {
+                    // Iconic PhonePe Docked White Bottom Bar — ALWAYS visible on every screen!
                     Surface(
-                        shadowElevation = 12.dp,
-                        color = MaterialTheme.colorScheme.surface
+                        color = MaterialTheme.colorScheme.surface,
+                        shadowElevation = 10.dp,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 0.dp
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
                         ) {
-                            BottomNavDestination.entries.forEach { dest ->
-                                val selected = currentRoute == dest.route ||
-                                    (dest == BottomNavDestination.TRANSACTIONS && currentRoute == AppRoutes.TRANSACTIONS_BY_ACCOUNT)
-                                val accent = when (dest) {
-                                    BottomNavDestination.DASHBOARD -> AppColors.Teal
-                                    BottomNavDestination.TRANSACTIONS -> AppColors.Indigo
-                                    BottomNavDestination.BUDGETS -> AppColors.Amber
-                                    BottomNavDestination.REPORTS -> AppColors.Savings
-                                    BottomNavDestination.SETTINGS -> AppColors.Emerald
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.85f))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceAround,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                PhonePeBottomNavItem(
+                                    label = "Home",
+                                    icon = Icons.Rounded.Home,
+                                    activeAccent = Color(0xFF6D28D9),
+                                    selected = currentRoute == AppRoutes.DASHBOARD,
+                                    badgeCount = 0,
+                                    onClick = { navigateTopLevel(AppRoutes.DASHBOARD) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                PhonePeBottomNavItem(
+                                    label = "Search",
+                                    icon = Icons.Rounded.Search,
+                                    activeAccent = Color(0xFF2563EB),
+                                    selected = currentRoute == AppRoutes.SEARCH,
+                                    badgeCount = 0,
+                                    onClick = { navigateTopLevel(AppRoutes.SEARCH) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                // Center Big Iconic Purple Circle Button (+ Add Transaction / Lend / Borrow)
+                                Box(
+                                    modifier = Modifier.weight(1.1f),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Surface(
+                                        onClick = { navController.navigate(AppRoutes.addTransactionRoute(type = "EXPENSE")) },
+                                        shape = CircleShape,
+                                        color = Color.Transparent,
+                                        shadowElevation = 6.dp,
+                                        modifier = Modifier.size(54.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(54.dp)
+                                                .background(Brush.linearGradient(AppColors.EmeraldGradient)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Add,
+                                                contentDescription = "Add transaction",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(30.dp)
+                                            )
+                                        }
+                                    }
                                 }
-                                val navLabel = when (dest) {
-                                    BottomNavDestination.DASHBOARD -> strings.navDashboard
-                                    BottomNavDestination.TRANSACTIONS -> strings.navTransactions
-                                    BottomNavDestination.BUDGETS -> strings.navBudgets
-                                    BottomNavDestination.REPORTS -> strings.navReports
-                                    BottomNavDestination.SETTINGS -> strings.navSettings
-                                }
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { navigateTopLevel(dest.route) },
-                                    icon = { Icon(dest.icon, contentDescription = navLabel) },
-                                    label = {
-                                        Text(
-                                            navLabel,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                        )
-                                    },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = accent,
-                                        selectedTextColor = accent,
-                                        indicatorColor = accent.copy(alpha = 0.16f),
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                PhonePeBottomNavItem(
+                                    label = "Alerts",
+                                    icon = Icons.Rounded.Notifications,
+                                    activeAccent = Color(0xFFEA580C),
+                                    selected = currentRoute == AppRoutes.REMINDERS,
+                                    badgeCount = shellState.pendingReminderCount,
+                                    onClick = { navigateTopLevel(AppRoutes.REMINDERS) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                PhonePeBottomNavItem(
+                                    label = "History",
+                                    icon = Icons.Rounded.History,
+                                    activeAccent = Color(0xFF0D9488),
+                                    selected = currentRoute == AppRoutes.TRANSACTIONS || currentRoute == AppRoutes.TRANSACTIONS_BY_ACCOUNT,
+                                    badgeCount = 0,
+                                    onClick = { navigateTopLevel(AppRoutes.TRANSACTIONS) },
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
                         }
@@ -370,6 +475,7 @@ fun MoneyManagerNavHost() {
                 if (showFab) {
                     FloatingActionButton(
                         onClick = { navController.navigate(AppRoutes.addTransactionRoute(type = "EXPENSE")) },
+                        shape = CircleShape,
                         containerColor = AppColors.Teal,
                         contentColor = Color.White
                     ) {
@@ -412,7 +518,14 @@ fun MoneyManagerNavHost() {
                             onTransfer = { navController.navigate(AppRoutes.addTransactionRoute("TRANSFER")) },
                             onOpenAccounts = { navController.navigate(AppRoutes.ACCOUNTS) },
                             onOpenFriends = { navController.navigate(AppRoutes.FRIENDS) },
+                            onEditLoan = { loanId ->
+                                navController.navigate(AppRoutes.addTransactionRoute(type = "LENT", loanId = loanId))
+                            },
                             onOpenMess = { navController.navigate(AppRoutes.MESS) },
+                            onOpenGoals = { navController.navigate(AppRoutes.GOALS) },
+                            onOpenCategories = { navController.navigate(AppRoutes.CATEGORIES) },
+                            onOpenBackup = { navController.navigate(AppRoutes.BACKUP) },
+                            onOpenSettings = { navigateTopLevel(AppRoutes.SETTINGS) },
                             onOpenReports = { navigateTopLevel(AppRoutes.REPORTS) },
                             onOpenTransactions = { navigateTopLevel(AppRoutes.TRANSACTIONS) },
                             onEditTransaction = { tx ->
@@ -461,7 +574,11 @@ fun MoneyManagerNavHost() {
                             onToggleLoanVisibility = vm::toggleLoanAmountVisibility,
                             onToggleMessVisibility = vm::toggleMessVisibility,
                             onOpenFriends = { navController.navigate(AppRoutes.FRIENDS) },
-                            onOpenMess = { navController.navigate(AppRoutes.MESS) }
+                            onEditLoan = { loanId ->
+                                navController.navigate(AppRoutes.addTransactionRoute(type = "LENT", loanId = loanId))
+                            },
+                            onOpenMess = { navController.navigate(AppRoutes.MESS) },
+                            onOpenReports = { navigateTopLevel(AppRoutes.REPORTS) }
                         )
                     }
 
@@ -489,7 +606,11 @@ fun MoneyManagerNavHost() {
                             onToggleLoanVisibility = vm::toggleLoanAmountVisibility,
                             onToggleMessVisibility = vm::toggleMessVisibility,
                             onOpenFriends = { navController.navigate(AppRoutes.FRIENDS) },
-                            onOpenMess = { navController.navigate(AppRoutes.MESS) }
+                            onEditLoan = { loanId ->
+                                navController.navigate(AppRoutes.addTransactionRoute(type = "LENT", loanId = loanId))
+                            },
+                            onOpenMess = { navController.navigate(AppRoutes.MESS) },
+                            onOpenReports = { navigateTopLevel(AppRoutes.REPORTS) }
                         )
                     }
 
@@ -498,7 +619,8 @@ fun MoneyManagerNavHost() {
                         arguments = listOf(
                             navArgument("type") { type = NavType.StringType; defaultValue = "EXPENSE" },
                             navArgument("txId") { type = NavType.StringType; defaultValue = "" },
-                            navArgument("accountId") { type = NavType.StringType; defaultValue = "" }
+                            navArgument("accountId") { type = NavType.StringType; defaultValue = "" },
+                            navArgument("loanId") { type = NavType.StringType; defaultValue = "" }
                         ),
                         dialogProperties = DialogProperties(usePlatformDefaultWidth = false)
                     ) { entry ->
@@ -508,15 +630,17 @@ fun MoneyManagerNavHost() {
                         val typeArg = entry.arguments?.getString("type")
                         val txIdArg = entry.arguments?.getString("txId")
                         val accArg = entry.arguments?.getString("accountId")
+                        val loanIdArg = entry.arguments?.getString("loanId")
 
-                        LaunchedEffect(typeArg, txIdArg, accArg, uiState.accounts.size) {
-                            vm.prepareForm(typeArg, txIdArg, accArg)
+                        LaunchedEffect(typeArg, txIdArg, accArg, loanIdArg, uiState.accounts.size) {
+                            vm.prepareForm(typeArg, txIdArg, accArg, loanIdArg)
                         }
 
                         AddEditTransactionScreen(
                             form = formState,
                             accounts = uiState.accounts,
                             categories = uiState.categories,
+                            recentSuggestions = uiState.allTransactions,
                             currency = uiState.settings.currency,
                             dateFormat = uiState.settings.dateFormat,
                             onTypeChange = vm::onFormTypeChange,
@@ -540,6 +664,15 @@ fun MoneyManagerNavHost() {
                             onReminderDateChange = vm::onFormReminderDateChange,
                             onReminderTimeChange = vm::onFormReminderTimeChange,
                             onReminderNoteChange = vm::onFormReminderNoteChange,
+                            onLoanModeChange = vm::onFormLoanModeChange,
+                            onPersonNameChange = vm::onFormPersonNameChange,
+                            onPhoneChange = vm::onFormPhoneChange,
+                            onPickContact = vm::onFormPickContact,
+                            onLoadContacts = vm::loadContacts,
+                            onAutoSmsEnabledChange = vm::onFormAutoSmsEnabledChange,
+                            onReminderDaysChange = vm::onFormReminderDaysChange,
+                            onAutoSmsTimesChange = vm::onFormAutoSmsTimesChange,
+                            onApplySuggestion = vm::applySuggestion,
                             onSave = { vm.submitForm { navController.popBackStack() } },
                             onClose = { navController.popBackStack() },
                             onCreateAccountShortcut = { navController.navigate(AppRoutes.ACCOUNTS) }
@@ -579,6 +712,41 @@ fun MoneyManagerNavHost() {
                         )
                     }
 
+                    composable(AppRoutes.SEARCH) {
+                        val vm: GlobalSearchViewModel = hiltViewModel()
+                        val state by vm.uiState.collectAsStateWithLifecycle()
+                        GlobalSearchScreen(
+                            state = state,
+                            onQueryChange = vm::updateQuery,
+                            onScopeChange = vm::selectScope,
+                            onOpenAccount = { accId ->
+                                if (accId.isBlank()) navController.navigate(AppRoutes.ACCOUNTS)
+                                else navController.navigate(AppRoutes.transactionsForAccountRoute(accId))
+                            },
+                            onEditTransaction = { type, txId ->
+                                navController.navigate(AppRoutes.addTransactionRoute(type = type, txId = txId))
+                            },
+                            onEditLoan = { loanId ->
+                                if (loanId.isBlank()) navController.navigate(AppRoutes.FRIENDS)
+                                else navController.navigate(AppRoutes.addTransactionRoute(type = "LENT", loanId = loanId))
+                            },
+                            onOpenMess = { navController.navigate(AppRoutes.MESS) },
+                            onOpenCategories = { navController.navigate(AppRoutes.CATEGORIES) },
+                            onOpenBudgets = { navigateTopLevel(AppRoutes.BUDGETS) },
+                            onOpenGoals = { navController.navigate(AppRoutes.GOALS) },
+                            onOpenRecurring = { navController.navigate(AppRoutes.RECURRING) },
+                            onOpenReminders = { navigateTopLevel(AppRoutes.REMINDERS) },
+                            onOpenReports = { navigateTopLevel(AppRoutes.REPORTS) },
+                            onOpenHelp = { navigateDetail(AppRoutes.HELP) }
+                        )
+                    }
+
+                    composable(AppRoutes.HELP) {
+                        HelpGuideScreen(
+                            onOpenGlobalSearch = { navigateTopLevel(AppRoutes.SEARCH) }
+                        )
+                    }
+
                     composable(AppRoutes.SETTINGS) {
                         val vm: SettingsViewModel = hiltViewModel()
                         val state by vm.uiState.collectAsStateWithLifecycle()
@@ -591,6 +759,9 @@ fun MoneyManagerNavHost() {
                             onOpenGoals = { navController.navigate(AppRoutes.GOALS) },
                             onOpenRecurring = { navController.navigate(AppRoutes.RECURRING) },
                             onOpenBackup = { navController.navigate(AppRoutes.BACKUP) },
+                            onOpenHelp = { navigateDetail(AppRoutes.HELP) },
+                            onUpdateProfilePhoto = vm::updateProfilePhoto,
+                            onRemoveProfilePhoto = vm::removeProfilePhoto,
                             onSetTheme = vm::setTheme,
                             onSetLanguage = vm::setLanguage,
                             onSetCurrency = vm::setCurrency,
@@ -617,6 +788,8 @@ fun MoneyManagerNavHost() {
                             onSetupOrChangePin = vm::setupOrChangePin,
                             onDisablePin = vm::disablePin,
                             onChangePassword = vm::changePassword,
+                            onUpdateProfile = vm::updateProfile,
+                            onSetDailyExpenseReminder = vm::setDailyExpenseReminder,
                             onLogout = vm::logout,
                             onLockNow = vm::lockNow,
                             onClearAllData = vm::clearAllData,
@@ -663,7 +836,8 @@ fun MoneyManagerNavHost() {
                             onSendSmsNow = vm::sendSmsNow,
                             onPostFeedback = vm::postFeedback,
                             onConsumeFeedback = vm::consumeFeedback,
-                            onDismissSmsFallback = vm::dismissSmsFallback
+                            onDismissSmsFallback = vm::dismissSmsFallback,
+                            onDismissPostPaymentSmsPrompt = vm::dismissPostPaymentSmsPrompt
                         )
                     }
 
@@ -745,7 +919,6 @@ fun MoneyManagerNavHost() {
                             onSaveReminder = vm::saveReminder,
                             onToggleDone = vm::toggleDone,
                             onDeleteReminder = vm::deleteReminder,
-                            onTestNotify = vm::testNotification,
                             onPostFeedback = vm::postFeedback,
                             onConsumeFeedback = vm::consumeFeedback
                         )
@@ -781,9 +954,10 @@ fun MoneyManagerNavHost() {
 
     if (shellState.showRestorePrompt) {
         ConfirmDialog(
-            title = "Restore Previous Backup?",
-            message = "No accounts or transactions exist yet. Do you want to check your Downloads/MoneyManagerBackups folder (or another folder) for an encrypted .mmbak backup to restore your previous data?",
-            confirmText = "Yes, Check Folder",
+            title = "Upload Backup File?",
+            message = "No existing backup file was found in Phone Storage/MoneyManagerBackUps. Would you like to manually choose a .mmbak backup file or folder to restore?",
+            confirmText = "Choose File / Folder",
+            dismissText = "Not Now",
             onConfirm = {
                 shellViewModel.dismissRestorePrompt()
                 navController.navigate(AppRoutes.BACKUP) {
@@ -797,12 +971,140 @@ fun MoneyManagerNavHost() {
     if (shellState.showAutoBackupSetupPrompt) {
         EnableAutoBackupPasswordDialog(
             title = "Turn On Automatic Backup?",
-            description = "Protect your accounts & transactions! Set a password (min 8 chars) to automatically save an encrypted .mmbak backup to Downloads/MoneyManagerBackups on every action — no folder picker needed.",
+            description = "Protect your accounts & transactions! Set a password (min 8 chars) to keep a single encrypted MoneyManager_Backup.mmbak file inside Phone Storage/MoneyManagerBackUps.",
             onDismiss = { shellViewModel.dismissAutoBackupSetupPrompt() },
             onConfirm = { pwd, confirm ->
                 shellViewModel.enableDownloadsAutoBackup(pwd, confirm)
             }
         )
+    }
+
+    if (showHeaderProfileDialog) {
+        val user = shellState.activeUser
+        var name by remember(user?.displayName) { mutableStateOf(user?.displayName.orEmpty()) }
+        var phone by remember { mutableStateOf("") }
+        var curPwd by remember { mutableStateOf("") }
+        var profileErr by remember { mutableStateOf<String?>(null) }
+        var profileSaved by remember { mutableStateOf(false) }
+
+        CompactInteractiveDialog(
+            title = "My Profile",
+            onDismiss = { showHeaderProfileDialog = false },
+            headerGradientColors = AppColors.HeroCardGradient,
+            confirmButton = {
+                Button(
+                    onClick = {
+                        profileErr = null
+                        shellViewModel.updateProfile(name, phone, curPwd) { res ->
+                            res.onSuccess {
+                                profileSaved = true
+                                showHeaderProfileDialog = false
+                            }.onFailure { err ->
+                                profileErr = err.message ?: "Could not update profile."
+                            }
+                        }
+                    },
+                    enabled = name.isNotBlank() && phone.filter(Char::isDigit).length in 10..15 && curPwd.isNotBlank(),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                    modifier = Modifier.heightIn(min = 36.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
+                ) { Text("Save Profile", style = MaterialTheme.typography.labelMedium) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showHeaderProfileDialog = false },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.heightIn(min = 36.dp)
+                ) { Text("Close", style = MaterialTheme.typography.labelMedium) }
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    UserProfileAvatar(
+                        displayName = name.ifBlank { user?.displayName.orEmpty() },
+                        photoBase64 = shellState.settings.profilePhotoBase64,
+                        size = 58.dp,
+                        backgroundColor = AppColors.Teal.copy(alpha = 0.14f),
+                        contentColor = AppColors.Teal,
+                        borderColor = AppColors.Teal,
+                        onClick = { headerAvatarPicker.launch("image/*") }
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            user?.displayName.orEmpty(),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            user?.maskedPhone.orEmpty(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TextButton(
+                                onClick = { headerAvatarPicker.launch("image/*") },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                modifier = Modifier.heightIn(min = 26.dp)
+                            ) {
+                                Text(
+                                    if (shellState.settings.profilePhotoBase64 != null) "Change Photo" else "Upload Photo",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = AppColors.Teal
+                                )
+                            }
+                            if (shellState.settings.profilePhotoBase64 != null) {
+                                TextButton(
+                                    onClick = { shellViewModel.removeProfilePhoto() },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                    modifier = Modifier.heightIn(min = 26.dp)
+                                ) {
+                                    Text("Remove", style = MaterialTheme.typography.labelSmall, color = AppColors.Expense)
+                                }
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                Text(
+                    "To update name or phone number, enter your mobile number and current password.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                AppTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Display Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                AppTextField(
+                    value = phone,
+                    onValueChange = { phone = it.filter { c -> c.isDigit() || c == '+' || c == ' ' || c == '-' }.take(20) },
+                    label = { Text("New / Confirm Mobile Number") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                AppTextField(
+                    value = curPwd,
+                    onValueChange = { curPwd = it },
+                    label = { Text("Current Password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (!profileErr.isNullOrBlank()) {
+                    Text(profileErr.orEmpty(), style = MaterialTheme.typography.labelSmall, color = AppColors.Expense)
+                }
+                if (profileSaved) {
+                    Text("Profile updated!", style = MaterialTheme.typography.labelSmall, color = AppColors.Income)
+                }
+            }
+        }
     }
 
     if (showDrawerLogoutConfirm) {
@@ -848,33 +1150,27 @@ private fun AppDrawerContent(
         drawerContainerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-            // Gradient User Profile Header
+            // Obsidian -> Emerald User Profile Header
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(
                         Brush.linearGradient(
-                            colors = listOf(AppColors.DeepNavy, Color(0xFF1D4068), Color(0xFF136F78))
+                            colors = AppColors.HeroCardGradient
                         )
                     )
-                    .padding(horizontal = 16.dp, vertical = 18.dp)
+                    .padding(horizontal = 16.dp, vertical = 20.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(AppColors.Teal.copy(alpha = 0.35f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = initials,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                        }
+                        UserProfileAvatar(
+                            displayName = user?.displayName ?: "Money Manager",
+                            photoBase64 = shellState.settings.profilePhotoBase64,
+                            size = 44.dp,
+                            backgroundColor = Color.White,
+                            contentColor = AppColors.Teal,
+                            borderColor = AppColors.TealLight
+                        )
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text(
@@ -1017,7 +1313,7 @@ private fun AppDrawerContent(
                         when (shellState.settings.themeMode) {
                             ThemeMode.LIGHT -> Icons.Rounded.LightMode
                             ThemeMode.DARK -> Icons.Rounded.DarkMode
-                            ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+                            ThemeMode.SYSTEM -> Icons.Rounded.Contrast
                         },
                         AppColors.Teal,
                         false,
@@ -1066,6 +1362,79 @@ private fun AppDrawerContent(
 }
 
 @Composable
+private fun PhonePeBottomNavItem(
+    label: String,
+    icon: ImageVector,
+    activeAccent: Color,
+    selected: Boolean,
+    badgeCount: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val inactiveColor = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+    val pillBg = if (selected) {
+        lerp(MaterialTheme.colorScheme.surface, activeAccent, if (isDark) 0.24f else 0.13f)
+    } else Color.Transparent
+    val itemColor = if (selected) (if (isDark) lerp(activeAccent, Color.White, 0.28f) else activeAccent) else inactiveColor
+    Column(
+        modifier = modifier
+            .padding(horizontal = 3.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(pillBg)
+            .clickable { onClick() }
+            .padding(top = 5.dp, bottom = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Box(contentAlignment = Alignment.TopEnd) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = itemColor,
+                modifier = Modifier.size(22.dp)
+            )
+            if (badgeCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = 6.dp, y = (-3).dp)
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(AppColors.Emerald),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (badgeCount > 9) "9+" else badgeCount.toString(),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = itemColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .width(18.dp)
+                    .height(2.5.dp)
+                    .clip(CircleShape)
+                    .background(itemColor)
+            )
+        }
+    }
+}
+
+@Composable
 private fun DrawerSectionLabel(text: String) {
     Text(
         text = text,
@@ -1083,16 +1452,15 @@ private fun DrawerNavItem(
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    val itemShape = RoundedCornerShape(12.dp)
+    val itemShape = RoundedCornerShape(16.dp)
     Surface(
         onClick = onClick,
         color = Color.Transparent,
         shape = itemShape,
-        shadowElevation = if (selected) 3.dp else 0.dp,
-        border = if (selected) BorderStroke(1.2.dp, accent.copy(alpha = 0.65f)) else null,
+        shadowElevation = if (selected) 5.dp else 0.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 2.dp)
+            .padding(horizontal = 12.dp, vertical = 2.dp)
     ) {
         Row(
             modifier = Modifier
@@ -1100,34 +1468,21 @@ private fun DrawerNavItem(
                 .background(
                     if (selected) {
                         Brush.horizontalGradient(
-                            colors = listOf(
-                                accent.copy(alpha = 0.24f),
-                                accent.copy(alpha = 0.10f)
-                            )
+                            colors = listOf(AppColors.Teal, AppColors.Indigo)
                         )
                     } else {
                         Brush.horizontalGradient(colors = listOf(Color.Transparent, Color.Transparent))
                     }
                 )
-                .padding(start = if (selected) 4.dp else 10.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (selected) {
-                Box(
-                    modifier = Modifier
-                        .width(4.dp)
-                        .height(22.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(accent)
-                )
-                Spacer(Modifier.width(7.dp))
-            }
             Box(
                 modifier = Modifier
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(9.dp))
+                    .size(34.dp)
+                    .clip(CircleShape)
                     .background(
-                        if (selected) accent else accent.copy(alpha = 0.14f)
+                        if (selected) Color.White.copy(alpha = 0.22f) else accent.copy(alpha = 0.14f)
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -1135,25 +1490,25 @@ private fun DrawerNavItem(
                     imageVector = icon,
                     contentDescription = null,
                     tint = if (selected) Color.White else accent,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(12.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) accent else MaterialTheme.colorScheme.onSurface,
+                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
             if (selected) {
-                Spacer(Modifier.width(8.dp))
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(accent)
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
