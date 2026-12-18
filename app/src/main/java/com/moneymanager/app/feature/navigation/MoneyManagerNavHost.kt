@@ -82,6 +82,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -93,11 +94,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.view.WindowCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -253,6 +256,12 @@ fun MoneyManagerNavHost() {
         }
     ) {
         val isHome = currentRoute == AppRoutes.DASHBOARD
+        val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+        val view = LocalView.current
+        SideEffect {
+            val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
+            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !isHome && !isDarkSurface
+        }
         val headerInitials = shellState.activeUser?.displayName
             ?.trim()
             ?.split(Regex("\\s+"))
@@ -268,7 +277,7 @@ fun MoneyManagerNavHost() {
                 // - On Home: Royal Deep Purple seamless top bar with User Avatar + tiny corner menu badge (Screenshot 1!)
                 // - On History / Check Balance / other screens: Pure crisp Surface header with bold dark title (Screenshots 2 & 3!)
                 Surface(
-                    shadowElevation = 0.dp,
+                    shadowElevation = if (isHome) 0.dp else 2.dp,
                     color = if (isHome) Color(0xFF5A0A7A) else MaterialTheme.colorScheme.surface
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {

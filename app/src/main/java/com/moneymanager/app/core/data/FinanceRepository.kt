@@ -1438,6 +1438,33 @@ class FinanceRepository @Inject constructor(
      * Transfers money between any two active accounts (Bank→Bank, Bank→Cash, Cash→Bank/Online)
      * preserving total wealth and recording exact date & timestamp.
      */
+    private suspend fun assertSufficientBalanceLocked(
+        account: Account,
+        outgoingMinorUnits: Long,
+        creditBackMinorUnits: Long = 0L,
+        actionLabel: String
+    ) {
+        if (account.accountType == AccountType.CREDIT_CARD) return
+        val live = FinancialCalculator.calculateAccountBalance(
+            account = account,
+            allTransactions = storageRepository.getAllTransactions(),
+            friendLoans = storageRepository.getFriendLoans(),
+            messPayments = storageRepository.getMessData().payments
+        )
+        val available = FinancialCalculator.safeAdd(live, creditBackMinorUnits)
+        if (outgoingMinorUnits > available) {
+            val currency = storageRepository.getSettings().currency
+            val availText = com.moneymanager.app.core.common.MoneyFormatter.format(
+                available.coerceAtLeast(0L),
+                currency,
+                maskBalance = false
+            )
+            throw IllegalArgumentException(
+                "Insufficient balance in ${account.accountName} for $actionLabel. Available: $availText"
+            )
+        }
+    }
+
     suspend fun transferBetweenAccounts(
         sourceAccountId: String,
         destinationAccountId: String,
@@ -1452,6 +1479,7 @@ class FinanceRepository @Inject constructor(
                 ?: throw IllegalArgumentException("Source account not found or deactivated.")
             val dst = accounts.find { it.accountId == destinationAccountId && it.isActive }
                 ?: throw IllegalArgumentException("Destination account not found or deactivated.")
+            assertSufficientBalanceLocked(src, amountMinorUnits, actionLabel = "this transfer")
             val now = DateTimeUtils.nowUtcIso()
             val today = DateTimeUtils.todayIso()
             val directionLabel = when {
@@ -1723,6 +1751,22 @@ class FinanceRepository @Inject constructor(
             val now = DateTimeUtils.nowUtcIso()
             val settings = storageRepository.getSettings()
             val existingTx = existingId?.let { id -> allTx.find { it.transactionId == id } }
+            if (type == TransactionType.EXPENSE || type == TransactionType.TRANSFER) {
+                val srcAcc = accounts.find { it.accountId == accountId }
+                if (srcAcc != null) {
+                    val creditBack = if (
+                        existingTx != null &&
+                        existingTx.accountId == accountId &&
+                        (existingTx.transactionType == TransactionType.EXPENSE || existingTx.transactionType == TransactionType.TRANSFER)
+                    ) existingTx.amountMinorUnits else 0L
+                    assertSufficientBalanceLocked(
+                        account = srcAcc,
+                        outgoingMinorUnits = amountMinorUnits,
+                        creditBackMinorUnits = creditBack,
+                        actionLabel = if (type == TransactionType.TRANSFER) "this transfer" else "this expense"
+                    )
+                }
+            }
             val previousMonthKey = existingTx?.let { DateTimeUtils.monthShardKey(it.transactionDate) }
             val defaultHiddenForType = when (type) {
                 TransactionType.EXPENSE -> settings.hideExpenseHistoryByDefault
@@ -2747,6 +2791,9 @@ class FinanceRepository @Inject constructor(
             val effectiveSendNow = sendSmsNow && normalizedPhone.isNotEmpty()
             val account = storageRepository.getAccounts().find { it.accountId == accountId && it.isActive }
                 ?: error("Select an active bank or cash account.")
+            if (loanType == FriendLoanType.LENT) {
+                assertSufficientBalanceLocked(account, amountMinorUnits, actionLabel = "this lent entry")
+            }
             require(DateTimeUtils.parseLocalDate(loanDate) != null) { "Select a valid date." }
             val clampedDays = reminderAfterDays.coerceIn(1, 365)
             val reminderDate = FriendLoanSmsFormatter.computeReminderDate(loanDate, clampedDays)
@@ -2820,6 +2867,14 @@ class FinanceRepository @Inject constructor(
             val idx = existingList.indexOfFirst { it.loanId == loanId }
             require(idx >= 0) { "Record not found." }
             val old = existingList[idx]
+            if (loanType == FriendLoanType.LENT) {
+                val targetAcc = storageRepository.getAccounts().find { it.accountId == accountId && it.isActive }
+                    ?: error("Select an active bank or cash account.")
+                val creditBack = if (old.loanType == FriendLoanType.LENT && old.accountId == accountId) {
+                    old.amountMinorUnits
+                } else 0L
+                assertSufficientBalanceLocked(targetAcc, amountMinorUnits, creditBack, actionLabel = "this lent entry")
+            }
             val clampedDays = reminderAfterDays.coerceIn(1, 365)
             val reminderDate = FriendLoanSmsFormatter.computeReminderDate(loanDate, clampedDays)
             val cleanTimes = normalizeSmsTimes(autoSmsTimes)
@@ -2888,6 +2943,9 @@ class FinanceRepository @Inject constructor(
             val remaining = FriendLoanSmsFormatter.remainingAmountMinorUnits(old)
             require(remaining > 0L) { "This record is already settled." }
             require(amountMinorUnits <= remaining) { "Payment exceeds remaining balance." }
+            if (old.loanType == FriendLoanType.BORROWED) {
+                assertSufficientBalanceLocked(account, amountMinorUnits, actionLabel = "this repayment")
+            }
 
             val now = DateTimeUtils.nowUtcIso()
             val payment = FriendLoanPayment(

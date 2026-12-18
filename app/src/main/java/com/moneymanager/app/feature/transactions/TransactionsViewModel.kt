@@ -150,6 +150,8 @@ data class AddEditTransactionState(
     val calculatedPreview: String? = null,
     val calcError: String? = null,
     val isSubmitting: Boolean = false,
+    val originalOutgoingAccountId: String? = null,
+    val originalOutgoingAmountMinorUnits: Long = 0L,
     val errorMessage: String? = null
 )
 
@@ -176,13 +178,22 @@ class TransactionsViewModel @Inject constructor(
         _selectedTx,
         _feedback
     ) { snapshot, vis, (query, unifiedFilter), selected, feedback ->
-        val accMap = snapshot.accounts.associateBy { it.accountId }
+        val liveAccounts = snapshot.accounts.map { acc ->
+            val liveBal = com.moneymanager.app.core.domain.FinancialCalculator.calculateAccountBalance(
+                account = acc,
+                allTransactions = snapshot.transactions,
+                friendLoans = snapshot.friendLoans,
+                messPayments = snapshot.messData.payments
+            )
+            acc.copy(currentBalanceMinorUnits = liveBal)
+        }
+        val accMap = liveAccounts.associateBy { it.accountId }
         val filteredRegular = when (unifiedFilter) {
             UnifiedFilter.LENT_BORROW, UnifiedFilter.COLLECTIONS -> emptyList()
             else -> TransactionFilterEngine.query(
                 transactions = snapshot.transactions,
                 categories = snapshot.categories,
-                accounts = snapshot.accounts,
+                accounts = liveAccounts,
                 query = query
             )
         }
@@ -204,7 +215,7 @@ class TransactionsViewModel @Inject constructor(
             allTransactions = snapshot.transactions,
             unifiedEntries = unified,
             unifiedFilter = unifiedFilter,
-            accounts = snapshot.accounts,
+            accounts = liveAccounts,
             categories = snapshot.categories,
             settings = snapshot.settings,
             query = query,
@@ -442,7 +453,9 @@ class TransactionsViewModel @Inject constructor(
                 isFromContacts = existingLoan.isFromContacts,
                 autoSmsEnabled = existingLoan.autoSmsEnabled,
                 reminderAfterDaysInput = existingLoan.reminderAfterDays.toString(),
-                autoSmsTimes = existingLoan.autoSmsTimes.takeIf { it.isNotEmpty() }?.take(6) ?: listOf("09:00")
+                autoSmsTimes = existingLoan.autoSmsTimes.takeIf { it.isNotEmpty() }?.take(6) ?: listOf("09:00"),
+                originalOutgoingAccountId = if (existingLoan.loanType == FriendLoanType.LENT) existingLoan.accountId else null,
+                originalOutgoingAmountMinorUnits = if (existingLoan.loanType == FriendLoanType.LENT) existingLoan.amountMinorUnits else 0L
             )
             return
         }
@@ -464,7 +477,9 @@ class TransactionsViewModel @Inject constructor(
                 transactionDate = existing.transactionDate,
                 paymentMethod = existing.paymentMethod,
                 isRefundOrReversal = existing.isRefundOrReversal,
-                isAmountHidden = existing.isAmountHidden
+                isAmountHidden = existing.isAmountHidden,
+                originalOutgoingAccountId = if (existing.transactionType == TransactionType.EXPENSE || existing.transactionType == TransactionType.TRANSFER) existing.accountId else null,
+                originalOutgoingAmountMinorUnits = if (existing.transactionType == TransactionType.EXPENSE || existing.transactionType == TransactionType.TRANSFER) existing.amountMinorUnits else 0L
             )
         } else {
             val defaultAccount = accountIdParam?.takeIf { it.isNotBlank() }

@@ -25,6 +25,7 @@ data class AuthPortalUiState(
     val isQuickLocked: Boolean = false,
     val quickPinEnabled: Boolean = false,
     val quickBiometricEnabled: Boolean = false,
+    val quickUserDisplayName: String = "",
     val quickEnteredPin: String = "",
     val quickLockoutSeconds: Long = 0L,
     val quickErrorMessage: String? = null,
@@ -91,7 +92,8 @@ class AuthPortalViewModel @Inject constructor(
             financeRepository.activeUser.collect { session ->
                 _uiState.value = _uiState.value.copy(
                     quickPinEnabled = session?.quickPinEnabled == true,
-                    quickBiometricEnabled = session?.biometricEnabled == true
+                    quickBiometricEnabled = session?.biometricEnabled == true,
+                    quickUserDisplayName = session?.displayName.orEmpty()
                 )
             }
         }

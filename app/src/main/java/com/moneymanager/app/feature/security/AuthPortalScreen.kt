@@ -232,19 +232,32 @@ fun AuthPortalScreen(
             }
         }
         Spacer(Modifier.height(14.dp))
-        Box(
-            modifier = Modifier
-                .size(66.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(Brush.linearGradient(AppColors.EmeraldGradient)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Shield,
-                contentDescription = "Secure Vault",
-                tint = Color.White,
-                modifier = Modifier.size(34.dp)
+        if (state.selectedTab == 1 && !state.profilePhotoBase64.isNullOrBlank()) {
+            UserProfileAvatar(
+                displayName = state.displayName.ifBlank { "MM" },
+                photoBase64 = state.profilePhotoBase64,
+                size = 72.dp,
+                backgroundColor = Color.White,
+                contentColor = AppColors.Teal,
+                borderColor = AppColors.TealLight,
+                borderWidth = 2.5.dp,
+                onClick = { avatarPickerLauncher.launch("image/*") }
             )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(66.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Brush.linearGradient(AppColors.EmeraldGradient)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Shield,
+                    contentDescription = "Secure Vault",
+                    tint = Color.White,
+                    modifier = Modifier.size(34.dp)
+                )
+            }
         }
         Spacer(Modifier.height(12.dp))
         Text(

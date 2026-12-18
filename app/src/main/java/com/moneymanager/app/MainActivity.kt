@@ -128,6 +128,8 @@ class MainActivity : FragmentActivity() {
                                     errorMessage = authState.quickErrorMessage,
                                     lockoutRemainingSeconds = authState.quickLockoutSeconds
                                 ),
+                                userDisplayName = authState.quickUserDisplayName,
+                                userPhotoBase64 = settings.profilePhotoBase64,
                                 onDigit = authViewModel::onQuickPinDigit,
                                 onBackspace = authViewModel::onQuickPinBackspace,
                                 onBiometricSuccess = authViewModel::onQuickBiometricSuccess,

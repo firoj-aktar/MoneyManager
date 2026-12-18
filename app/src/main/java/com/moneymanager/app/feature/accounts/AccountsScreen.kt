@@ -401,7 +401,7 @@ fun AccountsScreen(
 
     if (showTransferDialog) {
         QuickTransferDialog(
-            accounts = state.rows.map { it.account },
+            accounts = state.rows.map { it.account.copy(currentBalanceMinorUnits = it.computedBalanceMinorUnits) },
             initialSourceId = transferSourceId,
             currency = currency,
             onDismiss = { showTransferDialog = false },

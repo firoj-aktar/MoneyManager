@@ -351,24 +351,18 @@ fun HelpGuideScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Header search banner
+        // Crisp white search banner matching History & Global Search
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.horizontalGradient(AppColors.HeaderGradient))
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                text = "App Guide & Features",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
-            )
             Text(
                 text = "Point-by-point help for every feature, shortcut & use case.",
                 style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.85f)
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             AppSearchField(
                 value = query,
@@ -376,6 +370,7 @@ fun HelpGuideScreen(
                 placeholderText = "Search any feature (e.g. SMS, Excel, Backup)..."
             )
         }
+        androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
 
         if (filteredTopics.isEmpty()) {
             EmptyStateView(

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -45,6 +46,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -250,62 +252,92 @@ fun BackupScreen(
                                 }
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val equalBtnShape = RoundedCornerShape(12.dp)
+                        val equalBtnPad = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        val equalBtnMod = Modifier.height(44.dp)
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Button(
                                 onClick = { showDownloadsAutoBackupDialog = true },
                                 enabled = !state.isBusy,
+                                shape = equalBtnShape,
+                                contentPadding = equalBtnPad,
                                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.Indigo),
-                                modifier = Modifier.weight(1f)
+                                modifier = equalBtnMod.weight(1f)
                             ) {
-                                Text("Password", maxLines = 1)
+                                Text("Password", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                             }
                             OutlinedButton(
                                 onClick = {
                                     autoFolderPickerLauncher.launch(SafBackupFolderHelper.buildInitialDownloadsHintUri())
                                 },
                                 enabled = !state.isBusy,
-                                modifier = Modifier.weight(1f)
+                                shape = equalBtnShape,
+                                contentPadding = equalBtnPad,
+                                modifier = equalBtnMod.weight(1f)
                             ) {
-                                Text("Folder", maxLines = 1)
+                                Text("Folder", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                             }
                         }
                         if (cfg.enabled) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 OutlinedButton(
                                     onClick = onRunAutoBackupNow,
                                     enabled = !state.isBusy,
-                                    modifier = Modifier.weight(1f)
+                                    shape = equalBtnShape,
+                                    contentPadding = equalBtnPad,
+                                    modifier = equalBtnMod.weight(1f)
                                 ) {
-                                    Text("Backup Now", maxLines = 1)
+                                    Text("Backup Now", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                                 }
-                                TextButton(
+                                Button(
                                     onClick = { showDisableAutoConfirm = true },
-                                    modifier = Modifier.weight(0.75f)
+                                    enabled = !state.isBusy,
+                                    shape = equalBtnShape,
+                                    contentPadding = equalBtnPad,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = AppColors.Expense,
+                                        contentColor = Color.White
+                                    ),
+                                    modifier = equalBtnMod.weight(1f)
                                 ) {
-                                    Text("Turn Off", color = AppColors.Expense, maxLines = 1)
+                                    Text("Turn Off", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                                 }
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             OutlinedButton(
                                 onClick = onScanDownloadsForBackups,
                                 enabled = !state.isBusy,
-                                modifier = Modifier.weight(1f)
+                                shape = equalBtnShape,
+                                contentPadding = equalBtnPad,
+                                modifier = equalBtnMod.weight(1f)
                             ) {
-                                Icon(Icons.Rounded.Restore, contentDescription = null)
-                                Spacer(Modifier.width(4.dp))
-                                Text("Find Backup", maxLines = 1)
+                                Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Find Backup", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                             }
                             OutlinedButton(
                                 onClick = {
                                     scanFolderPickerLauncher.launch(SafBackupFolderHelper.buildInitialDownloadsHintUri())
                                 },
                                 enabled = !state.isBusy,
-                                modifier = Modifier.weight(1f)
+                                shape = equalBtnShape,
+                                contentPadding = equalBtnPad,
+                                modifier = equalBtnMod.weight(1f)
                             ) {
-                                Icon(Icons.Rounded.FolderOpen, contentDescription = null)
-                                Spacer(Modifier.width(4.dp))
-                                Text("Browse", maxLines = 1)
+                                Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Browse", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                             }
                         }
                         // Simple plain-English legend explaining what each button does

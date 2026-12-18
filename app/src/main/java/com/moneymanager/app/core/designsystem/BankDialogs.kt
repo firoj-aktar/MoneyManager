@@ -793,6 +793,11 @@ fun QuickTransferDialog(
 
     val srcAcc = active.find { it.accountId == sourceId }
     val dstAcc = active.find { it.accountId == destId }
+    val srcAvailMinor = if (srcAcc != null && srcAcc.accountType != AccountType.CREDIT_CARD) {
+        srcAcc.currentBalanceMinorUnits
+    } else null
+    val parsedAmtMinor = MoneyFormatter.parseToMinorUnits(amount) ?: 0L
+    val exceedsBalance = srcAvailMinor != null && parsedAmtMinor > srcAvailMinor
     val modeLabel = when {
         srcAcc?.accountType == AccountType.CASH && dstAcc != null && dstAcc.accountType != AccountType.CASH -> "Cash → Online"
         srcAcc != null && srcAcc.accountType != AccountType.CASH && dstAcc?.accountType == AccountType.CASH -> "Online → Cash"
@@ -808,7 +813,7 @@ fun QuickTransferDialog(
         confirmButton = {
             Button(
                 onClick = { onTransfer(sourceId, destId, amount, note) },
-                enabled = active.size >= 2 && sourceId.isNotBlank() && destId.isNotBlank() && sourceId != destId && amount.isNotBlank(),
+                enabled = active.size >= 2 && sourceId.isNotBlank() && destId.isNotBlank() && sourceId != destId && amount.isNotBlank() && !exceedsBalance,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                 modifier = Modifier.heightIn(min = 36.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
@@ -896,10 +901,22 @@ fun QuickTransferDialog(
                     )
                 }
 
+                val srcAvailLabel = if (srcAvailMinor != null && srcAcc != null) {
+                    MoneyFormatter.format(srcAvailMinor.coerceAtLeast(0L), currency, maskBalance = false)
+                } else null
                 AppTextField(
                     value = amount,
                     onValueChange = { amount = it },
                     label = { Text("Amount (${currency.symbol})") },
+                    isError = exceedsBalance,
+                    supportingText = if (srcAvailLabel != null && srcAcc != null) {
+                        {
+                            Text(
+                                if (exceedsBalance) "Insufficient balance in ${srcAcc.accountName}! Available: $srcAvailLabel"
+                                else "Available in ${srcAcc.accountName}: $srcAvailLabel"
+                            )
+                        }
+                    } else null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()

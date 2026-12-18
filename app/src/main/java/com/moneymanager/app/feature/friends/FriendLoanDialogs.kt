@@ -155,9 +155,23 @@ fun AddEditFriendLoanDialog(
         dateFormat = dateFormat
     )
     val hasPhone = phoneNumber.isNotBlank()
+    val selectedAcc = activeAccounts.find { it.accountId == accountId }
+    val lentAvailMinor: Long? = if (
+        loanType == FriendLoanType.LENT &&
+        selectedAcc != null &&
+        selectedAcc.accountType != com.moneymanager.app.core.model.AccountType.CREDIT_CARD
+    ) {
+        val creditBack = if (existing != null && existing.loanType == FriendLoanType.LENT && existing.accountId == selectedAcc.accountId) {
+            existing.amountMinorUnits
+        } else 0L
+        selectedAcc.currentBalanceMinorUnits + creditBack
+    } else null
+    val parsedLoanMinor = MoneyFormatter.parseToMinorUnits(amountInput) ?: 0L
+    val exceedsLentBalance = lentAvailMinor != null && parsedLoanMinor > lentAvailMinor
     val canSave = friendName.isNotBlank() &&
         amountInput.isNotBlank() &&
-        accountId.isNotBlank()
+        accountId.isNotBlank() &&
+        !exceedsLentBalance
 
     val headerGradient = if (loanType == FriendLoanType.LENT) {
         listOf(Color(0xFF991B1B), AppColors.Expense)
@@ -291,10 +305,22 @@ fun AddEditFriendLoanDialog(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            val lentAvailLabel = if (lentAvailMinor != null && selectedAcc != null) {
+                MoneyFormatter.format(lentAvailMinor.coerceAtLeast(0L), currency, maskBalance = false)
+            } else null
             AppTextField(
                 value = amountInput,
                 onValueChange = { amountInput = it },
                 label = { Text("Amount (${currency.symbol}) *") },
+                isError = exceedsLentBalance,
+                supportingText = if (lentAvailLabel != null && selectedAcc != null) {
+                    {
+                        Text(
+                            if (exceedsLentBalance) "Insufficient balance in ${selectedAcc.accountName}! Available: $lentAvailLabel"
+                            else "Available in ${selectedAcc.accountName}: $lentAvailLabel"
+                        )
+                    }
+                } else null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -873,6 +899,13 @@ fun FriendLoanPaymentDialog(
     val clampedPayMinor = parsedPayMinor.coerceAtMost(remaining)
     val remainingAfter = (remaining - clampedPayMinor).coerceAtLeast(0L)
     val willSettle = parsedPayMinor >= remaining && remaining > 0L
+    val payAcc = activeAccounts.find { it.accountId == accountId }
+    val payAvailMinor: Long? = if (
+        loan.loanType == FriendLoanType.BORROWED &&
+        payAcc != null &&
+        payAcc.accountType != com.moneymanager.app.core.model.AccountType.CREDIT_CARD
+    ) payAcc.currentBalanceMinorUnits else null
+    val exceedsPayBalance = payAvailMinor != null && parsedPayMinor > payAvailMinor
 
     val title = if (loan.loanType == FriendLoanType.LENT) {
         "Receive from ${loan.friendName}"
@@ -891,7 +924,7 @@ fun FriendLoanPaymentDialog(
         confirmButton = {
             Button(
                 onClick = { onConfirm(amountInput, accountId, payDate, note) },
-                enabled = parsedPayMinor > 0L && parsedPayMinor <= remaining && accountId.isNotBlank(),
+                enabled = parsedPayMinor > 0L && parsedPayMinor <= remaining && accountId.isNotBlank() && !exceedsPayBalance,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                 modifier = Modifier.heightIn(min = 36.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = if (willSettle) AppColors.Income else AppColors.Teal)
@@ -981,6 +1014,13 @@ fun FriendLoanPaymentDialog(
             if (parsedPayMinor > remaining) {
                 Text(
                     "Amount cannot exceed remaining balance.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AppColors.Expense
+                )
+            }
+            if (exceedsPayBalance && payAvailMinor != null && payAcc != null) {
+                Text(
+                    "Insufficient balance in ${payAcc.accountName}! Available: ${MoneyFormatter.format(payAvailMinor.coerceAtLeast(0L), currency, maskBalance = false)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = AppColors.Expense
                 )

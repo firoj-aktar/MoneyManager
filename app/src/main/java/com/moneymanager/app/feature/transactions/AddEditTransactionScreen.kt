@@ -93,6 +93,7 @@ import com.moneymanager.app.core.designsystem.transactionTypeColor
 import com.moneymanager.app.core.device.ContactEntry
 import com.moneymanager.app.core.device.ContactsReader
 import com.moneymanager.app.core.device.LocalNotificationHelper
+import com.moneymanager.app.core.domain.AmountExpressionEvaluator
 import com.moneymanager.app.core.domain.FriendLoanSmsFormatter
 import com.moneymanager.app.core.model.Account
 import com.moneymanager.app.core.model.AccountType
@@ -203,6 +204,19 @@ fun AddEditTransactionScreen(
         }
     }
     val isEditing = form.existingId != null || form.existingLoanId != null
+    val selectedAcc = activeAccounts.find { it.accountId == form.accountId }
+    val isOutgoingMode = (isLoanMode && activeLoanMode == FriendLoanType.LENT) ||
+        (!isLoanMode && (form.type == TransactionType.EXPENSE || form.type == TransactionType.TRANSFER))
+    val availableMinorForOutgoing: Long? = if (
+        isOutgoingMode && selectedAcc != null && selectedAcc.accountType != AccountType.CREDIT_CARD
+    ) {
+        val creditBack = if (form.originalOutgoingAccountId == selectedAcc.accountId) {
+            form.originalOutgoingAmountMinorUnits
+        } else 0L
+        selectedAcc.currentBalanceMinorUnits + creditBack
+    } else null
+    val typedAmountMinor = AmountExpressionEvaluator.toMinorUnits(form.amountInput) ?: 0L
+    val exceedsAvailableBalance = availableMinorForOutgoing != null && typedAmountMinor > availableMinorForOutgoing
 
     // Premium popup modal with FIXED gradient header & FIXED footer
     Surface(
@@ -446,6 +460,30 @@ fun AddEditTransactionScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = AppColors.Expense,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                            if (availableMinorForOutgoing != null && selectedAcc != null) {
+                                val availStr = MoneyFormatter.format(
+                                    availableMinorForOutgoing.coerceAtLeast(0L),
+                                    currency,
+                                    maskBalance = maskLiveInput
+                                )
+                                Surface(
+                                    color = if (exceedsAvailableBalance) AppColors.Expense.copy(alpha = 0.16f)
+                                    else AppColors.Income.copy(alpha = 0.14f),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Text(
+                                        text = if (exceedsAvailableBalance) {
+                                            "Insufficient balance in ${selectedAcc.accountName}! Available: $availStr"
+                                        } else {
+                                            "Available in ${selectedAcc.accountName}: $availStr"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (exceedsAvailableBalance) AppColors.Expense else AppColors.Income,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                     )
                                 }
@@ -1033,7 +1071,7 @@ fun AddEditTransactionScreen(
                 }
                 Button(
                     onClick = onSave,
-                    enabled = !form.isSubmitting && activeAccounts.isNotEmpty(),
+                    enabled = !form.isSubmitting && activeAccounts.isNotEmpty() && !exceedsAvailableBalance,
                     colors = ButtonDefaults.buttonColors(containerColor = accent),
                     shape = androidx.compose.foundation.shape.CircleShape,
                     modifier = Modifier

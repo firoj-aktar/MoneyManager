@@ -62,11 +62,14 @@ import com.moneymanager.app.core.designsystem.AppTextField
 import com.moneymanager.app.core.designsystem.CompactInteractiveDialog
 import com.moneymanager.app.core.designsystem.ConfirmDialog
 import com.moneymanager.app.core.designsystem.PremiumCard
+import com.moneymanager.app.core.device.UserProfileAvatar
 import com.moneymanager.app.core.storage.StorageHealthReport
 
 @Composable
 fun AppLockScreen(
     state: AppLockUiState,
+    userDisplayName: String = "",
+    userPhotoBase64: String? = null,
     onDigit: (String) -> Unit,
     onBackspace: () -> Unit,
     onBiometricSuccess: () -> Unit,
@@ -128,23 +131,51 @@ fun AppLockScreen(
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(24.dp))
-            Box(
-                modifier = Modifier
-                    .size(72.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Brush.linearGradient(AppColors.EmeraldGradient)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Lock,
-                    contentDescription = "Locked",
-                    tint = Color.White,
-                    modifier = Modifier.size(34.dp)
-                )
+            if (!userPhotoBase64.isNullOrBlank()) {
+                Box(contentAlignment = Alignment.BottomEnd) {
+                    UserProfileAvatar(
+                        displayName = userDisplayName.ifBlank { "MM" },
+                        photoBase64 = userPhotoBase64,
+                        size = 78.dp,
+                        backgroundColor = Color.White,
+                        contentColor = AppColors.Teal,
+                        borderColor = AppColors.TealLight,
+                        borderWidth = 2.5.dp
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(AppColors.Teal),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = "Locked",
+                            tint = Color.White,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Brush.linearGradient(AppColors.EmeraldGradient)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = "Locked",
+                        tint = Color.White,
+                        modifier = Modifier.size(34.dp)
+                    )
+                }
             }
             Spacer(Modifier.height(20.dp))
             Text(
-                text = "Money Manager",
+                text = userDisplayName.ifBlank { "Money Manager" },
                 style = MaterialTheme.typography.headlineMedium,
                 color = Color.White
             )

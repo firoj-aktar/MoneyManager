@@ -122,11 +122,20 @@ class FriendsViewModel @Inject constructor(
                 loan.notes.orEmpty().lowercase().contains(q)
             matchesFilter && matchesSearch
         }
+        val liveAccounts = snapshot.accounts.map { acc ->
+            val liveBal = FinancialCalculator.calculateAccountBalance(
+                account = acc,
+                allTransactions = snapshot.transactions,
+                friendLoans = snapshot.friendLoans,
+                messPayments = snapshot.messData.payments
+            )
+            acc.copy(currentBalanceMinorUnits = liveBal)
+        }
         FriendsUiState(
             loans = loans,
             filteredLoans = filtered,
-            activeAccounts = snapshot.accounts.filter { it.isActive },
-            accountsById = snapshot.accounts.associateBy { it.accountId },
+            activeAccounts = liveAccounts.filter { it.isActive },
+            accountsById = liveAccounts.associateBy { it.accountId },
             summary = FinancialCalculator.calculateFriendLoanSummary(loans),
             settings = snapshot.settings,
             balanceMasked = vis.friendsTotalHidden,
