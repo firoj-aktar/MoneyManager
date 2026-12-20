@@ -4,6 +4,7 @@ import com.moneymanager.app.core.common.DateTimeUtils
 import com.moneymanager.app.core.device.SmsSendResult
 import com.moneymanager.app.core.device.SmsSender
 import com.moneymanager.app.core.domain.FinancialCalculator
+import com.moneymanager.app.core.domain.CashDenominationCalculator
 import com.moneymanager.app.core.domain.FriendLoanSmsFormatter
 import com.moneymanager.app.core.domain.MessMessageFormatter
 import com.moneymanager.app.core.domain.RecurringScheduleEngine
@@ -18,6 +19,7 @@ import com.moneymanager.app.core.model.AutoBackupConfig
 import com.moneymanager.app.core.model.Budget
 import com.moneymanager.app.core.model.Category
 import com.moneymanager.app.core.model.CategoryBudget
+import com.moneymanager.app.core.model.CashDenominationBreakdown
 import com.moneymanager.app.core.model.DefaultCatalog
 import com.moneymanager.app.core.model.FinanceSnapshot
 import com.moneymanager.app.core.model.FriendLoan
@@ -1395,13 +1397,27 @@ class FinanceRepository @Inject constructor(
         accountId: String,
         amountMinorUnits: Long,
         note: String = "",
-        categoryId: String = "inc_other"
+        categoryId: String = "inc_other",
+        cashDenominationBreakdown: CashDenominationBreakdown? = null
     ): Result<Transaction> = opMutex.withLock {
         runCatching {
             require(amountMinorUnits > 0L) { "Amount must be greater than zero." }
             val accounts = storageRepository.getAccounts()
             val account = accounts.find { it.accountId == accountId && it.isActive }
                 ?: throw IllegalArgumentException("Active account not found.")
+            if (cashDenominationBreakdown != null) {
+                require(account.accountType == AccountType.CASH) {
+                    "Cash denominations can only be recorded for a Cash account."
+                }
+                require(cashDenominationBreakdown.changeReturned.isEmpty()) {
+                    "A cash deposit cannot include change returned."
+                }
+                require(
+                    CashDenominationCalculator.totalMinorUnits(cashDenominationBreakdown.tendered) == amountMinorUnits
+                ) {
+                    "Cash denomination total must match the amount added."
+                }
+            }
             val categories = storageRepository.getCategories()
             val resolvedCatId = categories.find { it.categoryId == categoryId && it.type == TransactionType.INCOME }?.categoryId
                 ?: categories.firstOrNull { it.type == TransactionType.INCOME }?.categoryId
@@ -1420,7 +1436,8 @@ class FinanceRepository @Inject constructor(
                 createdAt = now,
                 updatedAt = now,
                 tags = listOf("Manual Add"),
-                paymentMethod = if (account.accountType == AccountType.CASH) PaymentMethod.CASH else PaymentMethod.BANK_TRANSFER
+                paymentMethod = if (account.accountType == AccountType.CASH) PaymentMethod.CASH else PaymentMethod.BANK_TRANSFER,
+                cashDenominationBreakdown = cashDenominationBreakdown
             )
             storageRepository.upsertTransaction(tx)
             // Touch account updatedAt to preserve last added date/time
@@ -1705,6 +1722,7 @@ class FinanceRepository @Inject constructor(
         transactionDate: String,
         tags: List<String> = emptyList(),
         paymentMethod: PaymentMethod = PaymentMethod.UPI,
+        cashDenominationBreakdown: CashDenominationBreakdown? = null,
         recurringSourceId: String? = null,
         recurringOccurrenceDate: String? = null,
         isRefundOrReversal: Boolean = false,
@@ -1713,6 +1731,16 @@ class FinanceRepository @Inject constructor(
         allowRapidDuplicate: Boolean = false
     ): Result<Transaction> = opMutex.withLock {
         runCatching {
+            if (cashDenominationBreakdown != null) {
+                require(paymentMethod == PaymentMethod.CASH) {
+                    "Cash denominations require the Cash payment method."
+                }
+                require(
+                    CashDenominationCalculator.transactionAmountMinorUnits(type, cashDenominationBreakdown) == amountMinorUnits
+                ) {
+                    "Cash denomination total must match the transaction amount."
+                }
+            }
             val accounts = storageRepository.getAccounts()
             val categories = storageRepository.getCategories()
             val allTx = storageRepository.getAllTransactions()
@@ -1788,6 +1816,7 @@ class FinanceRepository @Inject constructor(
                 updatedAt = now,
                 tags = tags.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
                 paymentMethod = paymentMethod,
+                cashDenominationBreakdown = cashDenominationBreakdown,
                 recurringSourceId = recurringSourceId ?: existingTx?.recurringSourceId,
                 recurringOccurrenceDate = recurringOccurrenceDate ?: existingTx?.recurringOccurrenceDate,
                 isRefundOrReversal = isRefundOrReversal,
@@ -2775,7 +2804,9 @@ class FinanceRepository @Inject constructor(
         reminderAfterDays: Int,
         customSmsMessage: String?,
         sendSmsNow: Boolean,
-        autoSmsTimes: List<String> = listOf("09:00")
+        autoSmsTimes: List<String> = listOf("09:00"),
+        isPaidDirectlyForBorrower: Boolean = false,
+        dueDate: String? = null
     ): Result<FriendLoan> = opMutex.withLock {
         runCatching {
             val cleanName = friendName.trim()
@@ -2784,17 +2815,26 @@ class FinanceRepository @Inject constructor(
             val normalizedPhone = FriendLoanSmsFormatter.normalizePhoneNumber(rawPhoneNumber)
             if (normalizedPhone.isNotEmpty()) {
                 require(FriendLoanSmsFormatter.isValidPhoneNumber(normalizedPhone)) {
-                    "Enter a valid phone number (7–15 digits) or leave blank."
+                    "Enter a valid phone number (7-15 digits) or leave blank."
                 }
             }
             val effectiveAutoSms = autoSmsEnabled && normalizedPhone.isNotEmpty()
             val effectiveSendNow = sendSmsNow && normalizedPhone.isNotEmpty()
-            val account = storageRepository.getAccounts().find { it.accountId == accountId && it.isActive }
-                ?: error("Select an active bank or cash account.")
+            val recordOnlyBorrow = loanType == FriendLoanType.BORROWED && isPaidDirectlyForBorrower
+            val account = if (recordOnlyBorrow && accountId.isBlank()) {
+                null
+            } else {
+                storageRepository.getAccounts().find { it.accountId == accountId && it.isActive }
+                    ?: error("Select an active bank or cash account.")
+            }
             if (loanType == FriendLoanType.LENT) {
-                assertSufficientBalanceLocked(account, amountMinorUnits, actionLabel = "this lent entry")
+                assertSufficientBalanceLocked(account ?: error("Select an active bank or cash account."), amountMinorUnits, actionLabel = "this lent entry")
             }
             require(DateTimeUtils.parseLocalDate(loanDate) != null) { "Select a valid date." }
+            val cleanDueDate = dueDate?.trim()?.takeIf { it.isNotEmpty() }
+            if (cleanDueDate != null) {
+                require(DateTimeUtils.parseLocalDate(cleanDueDate) != null) { "Select a valid due date." }
+            }
             val clampedDays = reminderAfterDays.coerceIn(1, 365)
             val reminderDate = FriendLoanSmsFormatter.computeReminderDate(loanDate, clampedDays)
             val cleanTimes = normalizeSmsTimes(autoSmsTimes)
@@ -2809,14 +2849,16 @@ class FinanceRepository @Inject constructor(
                 phoneNumber = normalizedPhone,
                 isFromContacts = isFromContacts,
                 amountMinorUnits = amountMinorUnits,
-                accountId = account.accountId,
+                accountId = account?.accountId.orEmpty(),
                 loanDate = loanDate,
+                dueDate = cleanDueDate,
                 notes = notes?.trim()?.takeIf { it.isNotEmpty() },
                 autoSmsEnabled = effectiveAutoSms,
                 reminderAfterDays = clampedDays,
                 reminderDate = if (effectiveAutoSms) reminderDate else null,
                 autoSmsTimes = cleanTimes,
                 customSmsMessage = customSmsMessage?.trim()?.takeIf { it.isNotEmpty() },
+                isPaidDirectlyForBorrower = loanType == FriendLoanType.BORROWED && isPaidDirectlyForBorrower,
                 smsStatus = if (effectiveAutoSms) SmsDeliveryStatus.SCHEDULED else SmsDeliveryStatus.NOT_SENT,
                 isAmountHidden = settings.hideFriendsByDefault,
                 createdAt = now,
@@ -2850,7 +2892,9 @@ class FinanceRepository @Inject constructor(
         autoSmsEnabled: Boolean,
         reminderAfterDays: Int,
         customSmsMessage: String?,
-        autoSmsTimes: List<String> = listOf("09:00")
+        autoSmsTimes: List<String> = listOf("09:00"),
+        isPaidDirectlyForBorrower: Boolean? = null,
+        dueDate: String? = null
     ): Result<FriendLoan> = opMutex.withLock {
         runCatching {
             val cleanName = friendName.trim()
@@ -2863,17 +2907,29 @@ class FinanceRepository @Inject constructor(
                 }
             }
             require(DateTimeUtils.parseLocalDate(loanDate) != null) { "Select a valid date." }
+            val cleanDueDate = dueDate?.trim()?.takeIf { it.isNotEmpty() }
+            if (cleanDueDate != null) {
+                require(DateTimeUtils.parseLocalDate(cleanDueDate) != null) { "Select a valid due date." }
+            }
             val existingList = storageRepository.getFriendLoans()
             val idx = existingList.indexOfFirst { it.loanId == loanId }
             require(idx >= 0) { "Record not found." }
             val old = existingList[idx]
-            if (loanType == FriendLoanType.LENT) {
-                val targetAcc = storageRepository.getAccounts().find { it.accountId == accountId && it.isActive }
+            val effectivePaidDirectly = loanType == FriendLoanType.BORROWED &&
+                (isPaidDirectlyForBorrower ?: old.isPaidDirectlyForBorrower)
+            val recordOnlyBorrow = loanType == FriendLoanType.BORROWED && effectivePaidDirectly
+            val targetAcc = if (recordOnlyBorrow && accountId.isBlank()) {
+                null
+            } else {
+                storageRepository.getAccounts().find { it.accountId == accountId && it.isActive }
                     ?: error("Select an active bank or cash account.")
-                val creditBack = if (old.loanType == FriendLoanType.LENT && old.accountId == accountId) {
+            }
+            if (loanType == FriendLoanType.LENT) {
+                val acc = targetAcc ?: error("Select an active bank or cash account.")
+                val creditBack = if (old.loanType == FriendLoanType.LENT && old.accountId == acc.accountId) {
                     old.amountMinorUnits
                 } else 0L
-                assertSufficientBalanceLocked(targetAcc, amountMinorUnits, creditBack, actionLabel = "this lent entry")
+                assertSufficientBalanceLocked(acc, amountMinorUnits, creditBack, actionLabel = "this lent entry")
             }
             val clampedDays = reminderAfterDays.coerceIn(1, 365)
             val reminderDate = FriendLoanSmsFormatter.computeReminderDate(loanDate, clampedDays)
@@ -2895,8 +2951,9 @@ class FinanceRepository @Inject constructor(
                 phoneNumber = normalizedPhone,
                 isFromContacts = isFromContacts,
                 amountMinorUnits = amountMinorUnits,
-                accountId = accountId,
+                accountId = targetAcc?.accountId.orEmpty(),
                 loanDate = loanDate,
+                dueDate = cleanDueDate,
                 notes = notes?.trim()?.takeIf { it.isNotEmpty() },
                 autoSmsEnabled = enableAuto,
                 reminderAfterDays = clampedDays,
@@ -2904,6 +2961,7 @@ class FinanceRepository @Inject constructor(
                 autoSmsTimes = cleanTimes,
                 sentSlotKeys = if (resetSchedule) emptyList() else old.sentSlotKeys,
                 customSmsMessage = customSmsMessage?.trim()?.takeIf { it.isNotEmpty() },
+                isPaidDirectlyForBorrower = effectivePaidDirectly,
                 isSettled = settled,
                 lastAutoSmsDate = if (resetSchedule) null else old.lastAutoSmsDate,
                 smsStatus = when {

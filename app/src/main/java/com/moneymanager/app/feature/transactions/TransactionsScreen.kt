@@ -85,6 +85,7 @@ import com.moneymanager.app.core.designsystem.tabular
 import com.moneymanager.app.core.designsystem.transactionTypeColor
 import com.moneymanager.app.core.domain.MessMessageFormatter
 import com.moneymanager.app.core.model.Account
+import com.moneymanager.app.core.model.CashDenominationCount
 import com.moneymanager.app.core.model.CurrencyCode
 import com.moneymanager.app.core.model.DateFormatPreference
 import com.moneymanager.app.core.model.FriendLoanType
@@ -559,14 +560,22 @@ fun TransactionsScreen(
                             is UnifiedLedgerEntry.LoanPrincipalEntry -> {
                                 val loan = entry.loan
                                 val acc = accMap[loan.accountId]
-                                val accent = if (loan.loanType == FriendLoanType.LENT) AppColors.Expense else AppColors.Income
-                                val sign = if (loan.loanType == FriendLoanType.LENT) "-" else "+"
+                                val accent = when {
+                                    loan.isPaidDirectlyForBorrower -> AppColors.Teal
+                                    loan.loanType == FriendLoanType.LENT -> AppColors.Expense
+                                    else -> AppColors.Income
+                                }
+                                val sign = when {
+                                    loan.loanType == FriendLoanType.LENT -> "-"
+                                    loan.isPaidDirectlyForBorrower -> ""
+                                    else -> "+"
+                                }
                                 UnifiedExternalEntryCard(
                                     title = loan.friendName,
-                                    badgeLabel = loan.loanType.shortLabel,
+                                    badgeLabel = if (loan.isPaidDirectlyForBorrower) "Paid Directly" else loan.loanType.shortLabel,
                                     badgeColor = accent,
                                     icon = Icons.Rounded.Payments,
-                                    subtitle = "${acc?.accountName ?: "Account"} · ${DateTimeUtils.formatDateTime(loan.createdAt, state.settings.dateFormat)}",
+                                    subtitle = "${if (loan.isPaidDirectlyForBorrower) "Repayment from " else ""}${acc?.accountName ?: "Account"} · ${DateTimeUtils.formatDateTime(loan.createdAt, state.settings.dateFormat)}",
                                     trailingLabel = "Lend & Borrow",
                                     amountText = "$sign${MoneyFormatter.format(loan.amountMinorUnits, state.settings.currency)}",
                                     amountColor = accent,
@@ -691,6 +700,24 @@ fun TransactionsScreen(
                 )
                 if (dest != null) DetailAccountRow(label = "To Account", account = dest)
                 DetailRow("Payment Method", selected.paymentMethod.label)
+                selected.cashDenominationBreakdown?.let { cashBreakdown ->
+                    if (cashBreakdown.tendered.isNotEmpty()) {
+                        DetailRow(
+                            when (selected.transactionType) {
+                                TransactionType.EXPENSE -> "Cash paid"
+                                TransactionType.INCOME -> "Cash received"
+                                TransactionType.TRANSFER -> "Cash transferred"
+                            },
+                            formatCashDenominations(cashBreakdown.tendered)
+                        )
+                    }
+                    if (cashBreakdown.changeReturned.isNotEmpty()) {
+                        DetailRow(
+                            "Change returned",
+                            formatCashDenominations(cashBreakdown.changeReturned)
+                        )
+                    }
+                }
                 if (selected.tags.isNotEmpty()) DetailRow("Tags", selected.tags.joinToString(", "))
                 if (!selected.notes.isNullOrBlank()) DetailRow("Notes", selected.notes)
 
@@ -754,6 +781,12 @@ fun TransactionsScreen(
         )
     }
 }
+
+private fun formatCashDenominations(counts: List<CashDenominationCount>): String =
+    counts
+        .filter { it.count > 0 && it.denominationRupees > 0 }
+        .joinToString(", ") { "${it.count} x ₹${it.denominationRupees} ${it.kind.name.lowercase()}" }
+        .ifBlank { "None" }
 
 @Composable
 private fun DetailAccountRow(

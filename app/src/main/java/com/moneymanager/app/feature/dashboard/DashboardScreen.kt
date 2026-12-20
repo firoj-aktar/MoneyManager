@@ -119,6 +119,7 @@ import com.moneymanager.app.core.designsystem.tabular
 import com.moneymanager.app.core.designsystem.transactionTypeColor
 import com.moneymanager.app.core.model.Account
 import com.moneymanager.app.core.model.AccountType
+import com.moneymanager.app.core.model.CashDenominationBreakdown
 import com.moneymanager.app.core.model.CurrencyCode
 import com.moneymanager.app.core.model.DateFormatPreference
 import com.moneymanager.app.core.model.FriendLoanType
@@ -151,7 +152,12 @@ fun DashboardScreen(
     onSetAllTransactionsVisibility: (Boolean) -> Unit = {},
     onToggleAccountVisibility: (String) -> Unit = {},
     onSaveBankOrCash: (BankAccountFormInput) -> Unit = {},
-    onManualAddAmount: (accountId: String, amountInput: String, note: String) -> Unit = { _, _, _ -> },
+    onManualAddAmount: (
+        accountId: String,
+        amountInput: String,
+        note: String,
+        cashBreakdown: CashDenominationBreakdown?
+    ) -> Unit = { _, _, _, _ -> },
     onQuickTransfer: (sourceId: String, destId: String, amountInput: String, note: String) -> Unit = { _, _, _, _ -> },
     onDeleteAccount: (accountId: String) -> Unit = {},
     onResetAddedMoney: (accountId: String) -> Unit = {},
@@ -266,7 +272,7 @@ fun DashboardScreen(
             contentPadding = PaddingValues(top = 0.dp, bottom = 92.dp),
             verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
-            // 1. Full-bleed PhonePe Royal Purple Hero Banner with glowing arch (Screenshot 1!)
+            // Balance overview
             item {
                 Box(
                     modifier = Modifier
@@ -333,7 +339,6 @@ fun DashboardScreen(
                             }
                         }
 
-                        // PhonePe-style outlined action pill ("Check Balance ->" adapted to Banks + Cash)
                         val maskBanks = state.balanceMasked || state.visibility.banksSubtotalHidden
                         val maskCash = state.balanceMasked || state.visibility.cashSubtotalHidden
                         Surface(
@@ -380,7 +385,7 @@ fun DashboardScreen(
                 }
             }
 
-            // 2. PhonePe "Money Transfers" 4 Big Purple Circles section (Screenshot 1!)
+            // Frequent actions
             item {
                 Column(
                     modifier = Modifier
@@ -437,7 +442,6 @@ fun DashboardScreen(
                         PhonePePurpleCircleAction("Check\nBalance", Icons.Rounded.Payments, null, onOpenAccounts, Modifier.weight(1f))
                     }
 
-                    // 2-up horizontal rounded shortcut pills (matching "Explore PhonePe Invest | Start saving...")
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -458,7 +462,7 @@ fun DashboardScreen(
                 )
             }
 
-            // 3. PhonePe "Recharge & Bills" style 4-column soft-gray tile grid (Screenshot 1!)
+            // Feature shortcuts
             item {
                 Column(
                     modifier = Modifier
@@ -476,10 +480,15 @@ fun DashboardScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        PhonePeSoftTile("Savings\nGoals", Icons.Rounded.Savings, Color(0xFF00994C), null, onOpenGoals, Modifier.weight(1f))
-                        PhonePeSoftTile("Recurring\nRules", Icons.Rounded.EventRepeat, Color(0xFFD97706), "Auto", onOpenRecurring, Modifier.weight(1f))
-                        PhonePeSoftTile("Manage\nCategories", Icons.Rounded.Category, Color(0xFF2563EB), null, onOpenCategories, Modifier.weight(1f))
-                        PhonePeSoftTile("Reports &\nAnalytics", Icons.Rounded.Analytics, AppColors.Teal, null, onOpenReports, Modifier.weight(1f))
+                        DashboardToolCard("Savings goals", Icons.Rounded.Savings, AppColors.Income, null, onOpenGoals, Modifier.weight(1f))
+                        DashboardToolCard("Recurring", Icons.Rounded.EventRepeat, AppColors.Warning, "Auto", onOpenRecurring, Modifier.weight(1f))
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        DashboardToolCard("Categories", Icons.Rounded.Category, AppColors.Indigo, null, onOpenCategories, Modifier.weight(1f))
+                        DashboardToolCard("Reports", Icons.Rounded.Analytics, AppColors.Teal, null, onOpenReports, Modifier.weight(1f))
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -497,7 +506,7 @@ fun DashboardScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "Encrypted Backup & Restore",
+                                    text = "Backup & restore",
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -521,7 +530,7 @@ fun DashboardScreen(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
-                                    text = "More",
+                                    text = "Settings",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = AppColors.Teal
                                 )
@@ -544,7 +553,7 @@ fun DashboardScreen(
                 )
             }
 
-            // 4. My Banks & Cash horizontal carousel (with Add / Transfer / Edit / Eye toggle)
+            // Accounts
             item {
                 Column(
                     modifier = Modifier
@@ -1115,8 +1124,8 @@ fun DashboardScreen(
             account = targetAcc,
             currency = currency,
             onDismiss = { quickAddAccount = null },
-            onConfirm = { amount, note ->
-                onManualAddAmount(targetAcc.accountId, amount, note)
+            onConfirm = { amount, note, cashBreakdown ->
+                onManualAddAmount(targetAcc.accountId, amount, note, cashBreakdown)
                 quickAddAccount = null
             }
         )
@@ -1495,7 +1504,7 @@ private fun PhonePePromoPill(
 }
 
 @Composable
-private fun PhonePeSoftTile(
+private fun DashboardToolCard(
     label: String,
     icon: ImageVector,
     tint: Color,
@@ -1503,53 +1512,68 @@ private fun PhonePeSoftTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable { onClick() },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
-        Box(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center
+                .heightIn(min = 76.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = tint,
-                modifier = Modifier.size(28.dp)
-            )
-            if (badge != null) {
-                Surface(
-                    color = AppColors.Teal,
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 3.dp)
-                ) {
-                    Text(
-                        text = badge,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                    )
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(tint.copy(alpha = 0.13f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (badge != null) {
+                    Surface(
+                        color = tint.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = badge,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = tint,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
                 }
             }
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
         }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onBackground,
-            textAlign = TextAlign.Center,
-            maxLines = 2
-        )
     }
 }
 
@@ -1718,12 +1742,12 @@ fun TransactionRowCard(
     val amtColor = when {
         isIncome -> AppColors.Income
         isTransfer -> AppColors.Transfer
-        else -> MaterialTheme.colorScheme.onSurface
+        else -> AppColors.Expense
     }
     val prefix = when {
         isIncome -> "+ "
         isTransfer -> ""
-        else -> ""
+        else -> "- "
     }
     val actionCaption = when {
         isIncome -> "Received from"

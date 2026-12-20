@@ -7,6 +7,8 @@ import com.moneymanager.app.core.model.Budget
 import com.moneymanager.app.core.model.BudgetAlertLevel
 import com.moneymanager.app.core.model.CategoryBudget
 import com.moneymanager.app.core.model.DefaultCatalog
+import com.moneymanager.app.core.model.FriendLoan
+import com.moneymanager.app.core.model.FriendLoanType
 import com.moneymanager.app.core.model.PaymentMethod
 import com.moneymanager.app.core.model.SavingsGoal
 import com.moneymanager.app.core.model.Transaction
@@ -76,6 +78,58 @@ class FinancialCalculatorTest {
         assertEquals(4_500_000L, bankBal) // 10k + 50k - 10k - 5k = 45k
         assertEquals(700_000L, cashBal)   // 2k + 5k = 7k
         assertEquals(5_200_000L, totalBal) // 12k opening + 50k - 10k = 52k (transfer neutral!)
+    }
+
+    @Test
+    fun `borrow paid directly for user is debt but does not increase account balance`() {
+        val loan = FriendLoan(
+            loanId = "loan_direct",
+            loanType = FriendLoanType.BORROWED,
+            friendName = "Asha",
+            phoneNumber = "",
+            amountMinorUnits = 25_000L,
+            accountId = bank.accountId,
+            loanDate = "2026-03-10",
+            isPaidDirectlyForBorrower = true,
+            createdAt = "2026-03-10T10:00:00Z",
+            updatedAt = "2026-03-10T10:00:00Z"
+        )
+
+        assertEquals(
+            bank.openingBalanceMinorUnits,
+            FinancialCalculator.calculateAccountBalance(bank, emptyList(), friendLoans = listOf(loan))
+        )
+        assertEquals(25_000L, FinancialCalculator.calculateFriendLoanSummary(listOf(loan)).toPayMinorUnits)
+    }
+
+    @Test
+    fun `repayment of direct paid borrow still reduces the paying account`() {
+        val loan = FriendLoan(
+            loanId = "loan_direct",
+            loanType = FriendLoanType.BORROWED,
+            friendName = "Asha",
+            phoneNumber = "",
+            amountMinorUnits = 25_000L,
+            accountId = bank.accountId,
+            loanDate = "2026-03-10",
+            isPaidDirectlyForBorrower = true,
+            payments = listOf(
+                com.moneymanager.app.core.model.FriendLoanPayment(
+                    paymentId = "payment_1",
+                    amountMinorUnits = 5_000L,
+                    accountId = bank.accountId,
+                    paymentDate = "2026-03-11",
+                    createdAt = "2026-03-11T10:00:00Z"
+                )
+            ),
+            createdAt = "2026-03-10T10:00:00Z",
+            updatedAt = "2026-03-11T10:00:00Z"
+        )
+
+        assertEquals(
+            bank.openingBalanceMinorUnits - 5_000L,
+            FinancialCalculator.calculateAccountBalance(bank, emptyList(), friendLoans = listOf(loan))
+        )
     }
 
     @Test

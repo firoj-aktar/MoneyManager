@@ -77,14 +77,24 @@ import com.moneymanager.app.core.designsystem.QuickTransferDialog
 import com.moneymanager.app.core.designsystem.StatusPill
 import com.moneymanager.app.core.designsystem.highVisibilitySwitchColors
 import com.moneymanager.app.core.designsystem.tabular
+import com.moneymanager.app.core.domain.CashDenominationInventorySummary
 import com.moneymanager.app.core.model.Account
 import com.moneymanager.app.core.model.AccountType
+import com.moneymanager.app.core.model.CashDenominationBreakdown
+import com.moneymanager.app.core.model.CashDenominationKind
+import com.moneymanager.app.core.model.CurrencyCode
+import com.moneymanager.app.core.domain.CashDenominationInventoryItem
 
 @Composable
 fun AccountsScreen(
     state: AccountsUiState,
     onSaveAccountForm: (BankAccountFormInput) -> Unit,
-    onAddManualAmount: (accountId: String, amountInput: String, note: String) -> Unit,
+    onAddManualAmount: (
+        accountId: String,
+        amountInput: String,
+        note: String,
+        cashBreakdown: CashDenominationBreakdown?
+    ) -> Unit,
     onQuickTransfer: (sourceId: String, destId: String, amountInput: String, note: String) -> Unit,
     onToggleTotalVisibility: () -> Unit,
     onToggleAccountVisibility: (String) -> Unit,
@@ -224,6 +234,7 @@ fun AccountsScreen(
                         val isHidden = row.account.accountId in state.hiddenAccountIds
                         AccountCardItem(
                             row = row,
+                            cashInventory = state.cashInventoriesByAccount[row.account.accountId],
                             currency = currency,
                             dateFormat = dateFormat,
                             isHidden = isHidden,
@@ -306,6 +317,7 @@ fun AccountsScreen(
                         val isHidden = row.account.accountId in state.hiddenAccountIds
                         AccountCardItem(
                             row = row,
+                            cashInventory = state.cashInventoriesByAccount[row.account.accountId],
                             currency = currency,
                             dateFormat = dateFormat,
                             isHidden = isHidden,
@@ -392,8 +404,8 @@ fun AccountsScreen(
             account = acc,
             currency = currency,
             onDismiss = { quickAddAccount = null },
-            onConfirm = { amount, note ->
-                onAddManualAmount(acc.accountId, amount, note)
+            onConfirm = { amount, note, cashBreakdown ->
+                onAddManualAmount(acc.accountId, amount, note, cashBreakdown)
                 quickAddAccount = null
             }
         )
@@ -507,6 +519,7 @@ fun AccountsScreen(
 @Composable
 private fun AccountCardItem(
     row: com.moneymanager.app.core.domain.AccountReportRow,
+    cashInventory: CashDenominationInventorySummary?,
     currency: com.moneymanager.app.core.model.CurrencyCode,
     dateFormat: com.moneymanager.app.core.model.DateFormatPreference,
     isHidden: Boolean,
@@ -590,6 +603,7 @@ private fun AccountCardItem(
                             )
                         }
                     }
+
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
@@ -691,6 +705,14 @@ private fun AccountCardItem(
                     }
                 }
 
+                if (acc.accountType == AccountType.CASH && currency == CurrencyCode.INR) {
+                    CashDenominationBalance(
+                        inventory = cashInventory,
+                        currency = currency,
+                        isHidden = isHidden
+                    )
+                }
+
                 if (acc.autoDepositEnabled && acc.autoMonthlyDepositMinorUnits != null && acc.autoMonthlyDepositDay != null) {
                     Surface(
                         color = Color.White.copy(alpha = 0.16f),
@@ -755,3 +777,76 @@ private fun AccountCardItem(
         }
     }
 }
+
+@Composable
+private fun CashDenominationBalance(
+    inventory: CashDenominationInventorySummary?,
+    currency: CurrencyCode,
+    isHidden: Boolean
+) {
+    Surface(
+        color = Color.White.copy(alpha = 0.14f),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                "Cash denominations",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+            if (isHidden) {
+                Text(
+                    "Denomination details hidden",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.8f)
+                )
+            } else if (inventory == null || inventory.items.isEmpty()) {
+                Text(
+                    "No counted notes or coins yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.85f)
+                )
+            } else {
+                val coins = inventory.items.filter { it.kind == CashDenominationKind.COIN }
+                val notes = inventory.items.filter { it.kind == CashDenominationKind.NOTE }
+                if (coins.isNotEmpty()) {
+                    Text(
+                        "Coins: ${formatCashInventoryItems(coins)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White
+                    )
+                }
+                if (notes.isNotEmpty()) {
+                    Text(
+                        "Notes: ${formatCashInventoryItems(notes)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White
+                    )
+                }
+                Text(
+                    "Counted total: ${MoneyFormatter.format(inventory.countedBalanceMinorUnits, currency)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White
+                )
+            }
+            if (!isHidden && inventory != null && inventory.uncountedBalanceMinorUnits != 0L) {
+                Text(
+                    "${if (inventory.uncountedBalanceMinorUnits > 0L) "Uncounted balance" else "Count mismatch"}: ${
+                        MoneyFormatter.format(inventory.uncountedBalanceMinorUnits, currency)
+                    }",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFFFFE08A)
+                )
+            }
+        }
+    }
+}
+
+private fun formatCashInventoryItems(items: List<CashDenominationInventoryItem>): String =
+    items.joinToString(" · ") { "₹${it.denominationRupees} x ${it.count}" }

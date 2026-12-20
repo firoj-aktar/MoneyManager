@@ -117,6 +117,7 @@ fun AddEditFriendLoanDialog(
         mutableStateOf(existing?.accountId ?: activeAccounts.firstOrNull()?.accountId.orEmpty())
     }
     var loanDate by remember { mutableStateOf(existing?.loanDate ?: DateTimeUtils.todayIso()) }
+    var dueDate by remember { mutableStateOf(existing?.dueDate ?: "") }
     var notes by remember { mutableStateOf(existing?.notes ?: "") }
     var autoSmsEnabled by remember { mutableStateOf(existing?.autoSmsEnabled ?: false) }
     var reminderDaysInput by remember { mutableStateOf((existing?.reminderAfterDays ?: 7).toString()) }
@@ -128,7 +129,9 @@ fun AddEditFriendLoanDialog(
     var customSms by remember { mutableStateOf(existing?.customSmsMessage ?: "") }
     var sendSmsNow by remember { mutableStateOf(false) }
     var setPhoneNotification by remember { mutableStateOf(existing?.loanType == FriendLoanType.BORROWED || existing == null) }
+    var recordBorrowOnly by remember { mutableStateOf(existing?.isPaidDirectlyForBorrower == true) }
     var showDatePicker by remember { mutableStateOf(false) }
+    var showDueDatePicker by remember { mutableStateOf(false) }
     var showReminderDatePicker by remember { mutableStateOf(false) }
     var showSendNowConfirm by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -156,6 +159,7 @@ fun AddEditFriendLoanDialog(
     )
     val hasPhone = phoneNumber.isNotBlank()
     val selectedAcc = activeAccounts.find { it.accountId == accountId }
+    val borrowedRecordOnly = loanType == FriendLoanType.BORROWED && recordBorrowOnly
     val lentAvailMinor: Long? = if (
         loanType == FriendLoanType.LENT &&
         selectedAcc != null &&
@@ -170,7 +174,7 @@ fun AddEditFriendLoanDialog(
     val exceedsLentBalance = lentAvailMinor != null && parsedLoanMinor > lentAvailMinor
     val canSave = friendName.isNotBlank() &&
         amountInput.isNotBlank() &&
-        accountId.isNotBlank() &&
+        (accountId.isNotBlank() || borrowedRecordOnly) &&
         !exceedsLentBalance
 
     val headerGradient = if (loanType == FriendLoanType.LENT) {
@@ -199,13 +203,15 @@ fun AddEditFriendLoanDialog(
                                 amountInput = amountInput,
                                 accountId = accountId,
                                 loanDate = loanDate,
+                                dueDate = dueDate,
                                 notes = notes,
                                 autoSmsEnabled = autoSmsEnabled && hasPhone,
                                 reminderAfterDaysInput = reminderDays.toString(),
                                 autoSmsTimes = autoSmsTimes,
                                 customSmsMessage = customSms,
                                 sendSmsNow = false,
-                                setPhoneNotification = setPhoneNotification
+                                setPhoneNotification = setPhoneNotification,
+                                isPaidDirectlyForBorrower = borrowedRecordOnly
                             )
                         )
                     }
@@ -332,16 +338,49 @@ fun AddEditFriendLoanDialog(
                 accent = if (loanType == FriendLoanType.LENT) AppColors.Expense else AppColors.Income,
                 onClick = { showDatePicker = true }
             )
+            ColorfulDateFieldCard(
+                label = if (loanType == FriendLoanType.LENT) "Expected Return Date (optional)" else "Repay Due Date (optional)",
+                dateIso = dueDate.ifBlank { loanDate },
+                dateFormat = dateFormat,
+                accent = AppColors.Teal,
+                onClick = { showDueDatePicker = true }
+            )
+
+            if (loanType == FriendLoanType.BORROWED) {
+                Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Record only (do not add to bank now)", style = MaterialTheme.typography.labelLarge)
+                            Text("Use when friend paid bill for you. Amount will not be added to any bank now. When you repay later, select bank and it will be deducted.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = recordBorrowOnly, onCheckedChange = { recordBorrowOnly = it }, colors = highVisibilitySwitchColors(AppColors.Teal))
+                    }
+                }
+            }
 
             // Active Bank / Cash account selector
-            Text("Bank / Cash Account", style = MaterialTheme.typography.labelMedium)
-            if (activeAccounts.isEmpty()) {
+            Text(if (borrowedRecordOnly) "Bank / Cash Account (for later repay, optional now)" else "Bank / Cash Account", style = MaterialTheme.typography.labelMedium)
+            if (activeAccounts.isEmpty() && !borrowedRecordOnly) {
                 Text(
                     "Please add an active bank or cash account first.",
                     style = MaterialTheme.typography.bodySmall,
                     color = AppColors.Expense
                 )
             } else {
+                if (borrowedRecordOnly) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.padding(bottom = 6.dp)) {
+                        ColorfulBorderOptionChip(
+                            label = "No bank now (record only)",
+                            selected = accountId.isBlank(),
+                            accent = AppColors.Warning,
+                            onClick = { accountId = "" }
+                        )
+                    }
+                }
                 DynamicWrapExpandableChips(
                     items = activeAccounts,
                     initialVisibleCount = activeAccounts.size,
@@ -650,6 +689,20 @@ fun AddEditFriendLoanDialog(
         )
     }
 
+    if (showDueDatePicker) {
+        ColorfulDatePickerDialog(
+            title = if (loanType == FriendLoanType.LENT) "Expected Return Date" else "Repay Due Date",
+            initialDateIso = dueDate.ifBlank { loanDate },
+            dateFormat = dateFormat,
+            accentGradient = listOf(Color(0xFF0F766E), AppColors.Teal),
+            onDismiss = { showDueDatePicker = false },
+            onDateSelected = {
+                dueDate = it
+                showDueDatePicker = false
+            }
+        )
+    }
+
     if (showReminderDatePicker) {
         ColorfulDatePickerDialog(
             title = "Reminder SMS Date",
@@ -689,13 +742,15 @@ fun AddEditFriendLoanDialog(
                                 amountInput = amountInput,
                                 accountId = accountId,
                                 loanDate = loanDate,
+                                dueDate = dueDate,
                                 notes = notes,
                                 autoSmsEnabled = autoSmsEnabled && hasPhone,
                                 reminderAfterDaysInput = reminderDays.toString(),
                                 autoSmsTimes = autoSmsTimes,
                                 customSmsMessage = previewMsg,
                                 sendSmsNow = true,
-                                setPhoneNotification = setPhoneNotification
+                                setPhoneNotification = setPhoneNotification,
+                                isPaidDirectlyForBorrower = borrowedRecordOnly
                             )
                         )
                     },

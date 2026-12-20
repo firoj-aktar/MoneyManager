@@ -183,10 +183,14 @@ object FinancialCalculator {
             }
         }
         for (loan in friendLoans) {
-            if (loan.accountId == account.accountId) {
+            if (loan.accountId.isNotBlank() && loan.accountId == account.accountId) {
                 balance = when (loan.loanType) {
                     FriendLoanType.LENT -> safeSubtract(balance, loan.amountMinorUnits)
-                    FriendLoanType.BORROWED -> safeAdd(balance, loan.amountMinorUnits)
+                    FriendLoanType.BORROWED -> if (loan.isPaidDirectlyForBorrower) {
+                        balance
+                    } else {
+                        safeAdd(balance, loan.amountMinorUnits)
+                    }
                 }
             }
             for (payment in loan.payments) {
