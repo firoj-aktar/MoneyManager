@@ -3,7 +3,6 @@ package com.moneymanager.app.feature.settings
 import android.Manifest
 import android.app.TimePickerDialog
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -89,6 +88,7 @@ import com.moneymanager.app.core.designsystem.LocalAppStrings
 import com.moneymanager.app.core.designsystem.PremiumCard
 import com.moneymanager.app.core.designsystem.highVisibilitySwitchColors
 import com.moneymanager.app.core.device.LocalNotificationHelper
+import com.moneymanager.app.core.device.ProfilePhotoEditor
 import com.moneymanager.app.core.device.UserProfileAvatar
 import com.moneymanager.app.core.model.AppLanguage
 import com.moneymanager.app.core.model.AutoLockTimeout
@@ -107,7 +107,7 @@ fun SettingsScreen(
     onOpenRecurring: () -> Unit,
     onOpenBackup: () -> Unit,
     onOpenHelp: () -> Unit = {},
-    onUpdateProfilePhoto: (Uri) -> Unit = {},
+    onSaveProfilePhoto: (android.net.Uri, (Result<Unit>) -> Unit) -> Unit,
     onRemoveProfilePhoto: () -> Unit = {},
     onSetTheme: (ThemeMode) -> Unit,
     onSetLanguage: (AppLanguage) -> Unit = {},
@@ -159,12 +159,6 @@ fun SettingsScreen(
         ActivityResultContracts.RequestPermission()
     ) { }
 
-    val avatarPickerLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri ->
-        if (uri != null) onUpdateProfilePhoto(uri)
-    }
-
     LaunchedEffect(state.feedbackMessage) {
         state.feedbackMessage?.let {
             snackbarHostState.showSnackbar(it)
@@ -201,7 +195,7 @@ fun SettingsScreen(
                                 backgroundColor = Color.White,
                                 contentColor = AppColors.Teal,
                                 borderColor = AppColors.TealLight,
-                                onClick = { avatarPickerLauncher.launch("image/*") }
+                                onClick = { dialogMode = "edit_profile" }
                             )
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -638,43 +632,16 @@ fun SettingsScreen(
                 }
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        UserProfileAvatar(
-                            displayName = name.ifBlank { state.activeUser?.displayName.orEmpty() },
-                            photoBase64 = state.settings.profilePhotoBase64,
-                            size = 54.dp,
-                            backgroundColor = AppColors.Teal.copy(alpha = 0.14f),
-                            contentColor = AppColors.Teal,
-                            borderColor = AppColors.Teal,
-                            onClick = { avatarPickerLauncher.launch("image/*") }
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            TextButton(
-                                onClick = { avatarPickerLauncher.launch("image/*") },
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                                modifier = Modifier.heightIn(min = 28.dp)
-                            ) {
-                                Text(
-                                    if (state.settings.profilePhotoBase64 != null) "Change Photo" else "Upload Photo",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = AppColors.Teal
-                                )
-                            }
-                            if (state.settings.profilePhotoBase64 != null) {
-                                TextButton(
-                                    onClick = onRemoveProfilePhoto,
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                                    modifier = Modifier.heightIn(min = 28.dp)
-                                ) {
-                                    Text("Remove Photo", style = MaterialTheme.typography.labelSmall, color = AppColors.Expense)
-                                }
-                            }
-                        }
-                    }
+                    ProfilePhotoEditor(
+                        displayName = name.ifBlank { state.activeUser?.displayName.orEmpty() },
+                        photoBase64 = state.settings.profilePhotoBase64,
+                        size = 54.dp,
+                        backgroundColor = AppColors.Teal.copy(alpha = 0.14f),
+                        contentColor = AppColors.Teal,
+                        borderColor = AppColors.Teal,
+                        onSavePhoto = onSaveProfilePhoto,
+                        onRemovePhoto = onRemoveProfilePhoto
+                    )
                     Text(
                         "Current mobile is masked (${state.activeUser?.maskedPhone.orEmpty()}) for privacy. Enter your new (or same) mobile number and current password to save. All financial data stays intact.",
                         style = MaterialTheme.typography.bodySmall,

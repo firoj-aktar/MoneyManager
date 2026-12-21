@@ -1,7 +1,5 @@
 package com.moneymanager.app.feature.navigation
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -117,6 +115,7 @@ import com.moneymanager.app.core.designsystem.AppTextField
 import com.moneymanager.app.core.designsystem.CompactInteractiveDialog
 import com.moneymanager.app.core.designsystem.ConfirmDialog
 import com.moneymanager.app.core.designsystem.LocalAppStrings
+import com.moneymanager.app.core.device.ProfilePhotoEditor
 import com.moneymanager.app.core.device.UserProfileAvatar
 import com.moneymanager.app.core.model.ThemeMode
 import com.moneymanager.app.feature.help.HelpGuideScreen
@@ -166,11 +165,6 @@ fun MoneyManagerNavHost() {
     val strings = LocalAppStrings.current
     var showDrawerLogoutConfirm by remember { mutableStateOf(false) }
     var showHeaderProfileDialog by remember { mutableStateOf(false) }
-    val headerAvatarPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri ->
-        if (uri != null) shellViewModel.updateProfilePhoto(uri)
-    }
 
     val showBottomBar = true
 
@@ -769,7 +763,7 @@ fun MoneyManagerNavHost() {
                             onOpenRecurring = { navController.navigate(AppRoutes.RECURRING) },
                             onOpenBackup = { navController.navigate(AppRoutes.BACKUP) },
                             onOpenHelp = { navigateDetail(AppRoutes.HELP) },
-                            onUpdateProfilePhoto = vm::updateProfilePhoto,
+                            onSaveProfilePhoto = vm::saveProfilePhoto,
                             onRemoveProfilePhoto = vm::removeProfilePhoto,
                             onSetTheme = vm::setTheme,
                             onSetLanguage = vm::setLanguage,
@@ -1028,55 +1022,16 @@ fun MoneyManagerNavHost() {
             }
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    UserProfileAvatar(
-                        displayName = name.ifBlank { user?.displayName.orEmpty() },
-                        photoBase64 = shellState.settings.profilePhotoBase64,
-                        size = 58.dp,
-                        backgroundColor = AppColors.Teal.copy(alpha = 0.14f),
-                        contentColor = AppColors.Teal,
-                        borderColor = AppColors.Teal,
-                        onClick = { headerAvatarPicker.launch("image/*") }
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            user?.displayName.orEmpty(),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            user?.maskedPhone.orEmpty(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            TextButton(
-                                onClick = { headerAvatarPicker.launch("image/*") },
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                                modifier = Modifier.heightIn(min = 26.dp)
-                            ) {
-                                Text(
-                                    if (shellState.settings.profilePhotoBase64 != null) "Change Photo" else "Upload Photo",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = AppColors.Teal
-                                )
-                            }
-                            if (shellState.settings.profilePhotoBase64 != null) {
-                                TextButton(
-                                    onClick = { shellViewModel.removeProfilePhoto() },
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                                    modifier = Modifier.heightIn(min = 26.dp)
-                                ) {
-                                    Text("Remove", style = MaterialTheme.typography.labelSmall, color = AppColors.Expense)
-                                }
-                            }
-                        }
-                    }
-                }
+                ProfilePhotoEditor(
+                    displayName = name.ifBlank { user?.displayName.orEmpty() },
+                    photoBase64 = shellState.settings.profilePhotoBase64,
+                    size = 58.dp,
+                    backgroundColor = AppColors.Teal.copy(alpha = 0.14f),
+                    contentColor = AppColors.Teal,
+                    borderColor = AppColors.Teal,
+                    onSavePhoto = shellViewModel::saveProfilePhoto,
+                    onRemovePhoto = shellViewModel::removeProfilePhoto
+                )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
                 Text(
                     "To update name or phone number, enter your mobile number and current password.",

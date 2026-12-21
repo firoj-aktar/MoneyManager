@@ -217,6 +217,18 @@ fun AddEditTransactionScreen(
     } else null
     val typedAmountMinor = AmountExpressionEvaluator.toMinorUnits(form.amountInput) ?: 0L
     val exceedsAvailableBalance = availableMinorForOutgoing != null && typedAmountMinor > availableMinorForOutgoing
+    val availableBalanceMessage = if (availableMinorForOutgoing != null && selectedAcc != null) {
+        val availableText = MoneyFormatter.format(
+            availableMinorForOutgoing.coerceAtLeast(0L),
+            currency,
+            maskBalance = maskLiveInput
+        )
+        if (exceedsAvailableBalance) {
+            "Insufficient balance in ${selectedAcc.accountName}! Available: $availableText"
+        } else {
+            "Available in ${selectedAcc.accountName}: $availableText"
+        }
+    } else null
 
     // Premium popup modal with FIXED gradient header & FIXED footer
     Surface(
@@ -464,29 +476,8 @@ fun AddEditTransactionScreen(
                                     )
                                 }
                             }
-                            if (availableMinorForOutgoing != null && selectedAcc != null) {
-                                val availStr = MoneyFormatter.format(
-                                    availableMinorForOutgoing.coerceAtLeast(0L),
-                                    currency,
-                                    maskBalance = maskLiveInput
-                                )
-                                Surface(
-                                    color = if (exceedsAvailableBalance) AppColors.Expense.copy(alpha = 0.16f)
-                                    else AppColors.Income.copy(alpha = 0.14f),
-                                    shape = RoundedCornerShape(8.dp)
-                                ) {
-                                    Text(
-                                        text = if (exceedsAvailableBalance) {
-                                            "Insufficient balance in ${selectedAcc.accountName}! Available: $availStr"
-                                        } else {
-                                            "Available in ${selectedAcc.accountName}: $availStr"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (exceedsAvailableBalance) AppColors.Expense else AppColors.Income,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
-                                }
+                            if (availableBalanceMessage != null) {
+                                BalanceStatusIndicator(availableBalanceMessage, exceedsAvailableBalance)
                             }
                         }
                     }
@@ -618,6 +609,9 @@ fun AddEditTransactionScreen(
                                 )
                             }
                         )
+                    }
+                    if (availableBalanceMessage != null) {
+                        BalanceStatusIndicator(availableBalanceMessage, exceedsAvailableBalance)
                     }
                 }
             }
@@ -1153,6 +1147,23 @@ fun AddEditTransactionScreen(
                 onReminderDateChange(it)
                 showReminderDatePicker = false
             }
+        )
+    }
+}
+
+@Composable
+private fun BalanceStatusIndicator(message: String, isInsufficient: Boolean) {
+    Surface(
+        color = if (isInsufficient) AppColors.Expense.copy(alpha = 0.16f)
+        else AppColors.Income.copy(alpha = 0.14f),
+        shape = RoundedCornerShape(8.dp)
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = if (isInsufficient) AppColors.Expense else AppColors.Income,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
         )
     }
 }

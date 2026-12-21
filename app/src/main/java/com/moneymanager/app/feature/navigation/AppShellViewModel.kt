@@ -138,12 +138,15 @@ class AppShellViewModel @Inject constructor(
         }
     }
 
-    fun updateProfilePhoto(uri: Uri) {
+    fun saveProfilePhoto(uri: Uri, onResult: (Result<Unit>) -> Unit) {
         viewModelScope.launch {
-            ProfilePhotoHelper.loadAndEncodeAvatar(appContext, uri)
-                .onSuccess { b64 ->
-                    financeRepository.updateSettings { it.copy(profilePhotoBase64 = b64) }
-                }
+            val result = ProfilePhotoHelper.loadAndEncodeAvatar(appContext, uri).fold(
+                onSuccess = { b64 ->
+                    financeRepository.updateSettings { it.copy(profilePhotoBase64 = b64) }.map { Unit }
+                },
+                onFailure = { Result.failure(it) }
+            )
+            onResult(result)
         }
     }
 
