@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -159,6 +160,41 @@ fun RecurringScreen(
                         }
                         IconButton(onClick = onCheckNow) {
                             Icon(Icons.Rounded.Refresh, contentDescription = "Check due items")
+                        }
+                    }
+                }
+            }
+
+            if (state.rules.isNotEmpty()) {
+                item {
+                    PremiumCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.EventRepeat,
+                                contentDescription = null,
+                                tint = AppColors.Teal
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Active recurring total", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "${state.activeRuleCount} active ${if (state.activeRuleCount == 1) "rule" else "rules"} · frequencies vary",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                MoneyFormatter.format(
+                                    state.activeRuleAmountMinorUnits,
+                                    currency,
+                                    maskBalance = state.isHidden
+                                ),
+                                style = MaterialTheme.typography.titleSmall.tabular(),
+                                color = AppColors.Teal
+                            )
                         }
                     }
                 }

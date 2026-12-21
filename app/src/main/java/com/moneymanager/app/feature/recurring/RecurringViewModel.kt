@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.moneymanager.app.core.common.DateTimeUtils
 import com.moneymanager.app.core.common.MoneyFormatter
 import com.moneymanager.app.core.data.FinanceRepository
+import com.moneymanager.app.core.domain.FinancialCalculator
 import com.moneymanager.app.core.model.Account
 import com.moneymanager.app.core.model.AppSettings
 import com.moneymanager.app.core.model.Category
@@ -30,7 +31,17 @@ data class RecurringUiState(
     val settings: AppSettings = AppSettings(),
     val isHidden: Boolean = false,
     val feedbackMessage: String? = null
-)
+) {
+    val activeRuleCount: Int
+        get() = rules.count { it.isActive }
+
+    val activeRuleAmountMinorUnits: Long
+        get() = rules.asSequence()
+            .filter { it.isActive }
+            .fold(0L) { total, rule ->
+                FinancialCalculator.safeAdd(total, rule.amountMinorUnits)
+            }
+}
 
 @HiltViewModel
 class RecurringViewModel @Inject constructor(

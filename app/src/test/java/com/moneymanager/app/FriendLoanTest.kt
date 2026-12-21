@@ -155,6 +155,26 @@ class FriendLoanTest {
 
         assertEquals(600_000L, finRepo.snapshot.value.accounts.first { it.accountId == cash.accountId }.currentBalanceMinorUnits)
 
+        val directBorrowed = finRepo.createFriendLoan(
+            loanType = FriendLoanType.BORROWED,
+            friendName = "Ravi",
+            rawPhoneNumber = "9876500004",
+            isFromContacts = false,
+            amountMinorUnits = 50_000L,
+            accountId = cash.accountId,
+            loanDate = today,
+            notes = "Shop purchase paid directly",
+            autoSmsEnabled = false,
+            reminderAfterDays = 7,
+            customSmsMessage = null,
+            sendSmsNow = true,
+            isPaidDirectlyForBorrower = true
+        ).getOrThrow()
+
+        assertTrue(directBorrowed.isPaidDirectlyForBorrower)
+        assertEquals(600_000L, finRepo.snapshot.value.accounts.first { it.accountId == cash.accountId }.currentBalanceMinorUnits)
+        assertTrue(sms.sentMessages.last().second.contains("paying this amount directly for me"))
+
         // Amit repays ₹1,200 into Cash (partial)
         val partial = finRepo.addFriendLoanPayment(
             loanId = lent.loanId,
@@ -169,8 +189,8 @@ class FriendLoanTest {
 
         val summary = FinancialCalculator.calculateFriendLoanSummary(finRepo.snapshot.value.friendLoans)
         assertEquals(180_000L, summary.toReceiveMinorUnits)
-        assertEquals(100_000L, summary.toPayMinorUnits)
-        assertEquals(80_000L, summary.netPositionMinorUnits)
+        assertEquals(150_000L, summary.toPayMinorUnits)
+        assertEquals(30_000L, summary.netPositionMinorUnits)
 
         // Amit settles remaining ₹1,800 into HDFC -> cancels pending auto-SMS schedule!
         val settled = finRepo.addFriendLoanPayment(
@@ -187,7 +207,7 @@ class FriendLoanTest {
         // Manual SMS send on borrowed record works
         val manualRes = finRepo.sendFriendLoanSmsNow(borrowed.loanId, "Hi Neha, paying ₹1000 tonight.").getOrThrow()
         assertTrue(manualRes is SmsSendResult.Sent)
-        assertEquals(2, sms.sentMessages.size)
+        assertEquals(3, sms.sentMessages.size)
 
         // Logout clears pending schedules for privacy
         finRepo.createFriendLoan(
@@ -342,6 +362,17 @@ class FriendLoanTest {
         assertTrue(borrowedMsg.contains("REPAYMENT NOTE (BORROWED)"))
         assertTrue(borrowedMsg.contains("Already Repaid:"))
         assertTrue(borrowedMsg.contains(FriendLoanSmsFormatter.AUTO_FOOTER))
+
+        val directBorrowedMsg = FriendLoanSmsFormatter.buildDefaultMessage(
+            loanType = FriendLoanType.BORROWED,
+            friendName = "Ravi",
+            remainingMinorUnits = 50_000L,
+            loanDateIso = "2026-12-02",
+            reminderDateIso = "2026-12-25",
+            isPaidDirectlyForBorrower = true
+        )
+        assertTrue(directBorrowedMsg.contains("paying this amount directly for me"))
+        assertTrue(directBorrowedMsg.contains("was not deposited into my account"))
 
         // Partial & full settlement flow messages
         val loan = finRepo.createFriendLoan(

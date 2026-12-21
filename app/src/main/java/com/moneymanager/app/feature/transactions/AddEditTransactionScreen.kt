@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -54,6 +56,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,6 +81,7 @@ import com.moneymanager.app.core.designsystem.AppIcons
 import com.moneymanager.app.core.designsystem.AppTextAreaField
 import com.moneymanager.app.core.designsystem.AppTextField
 import com.moneymanager.app.core.designsystem.BankLogoBadge
+import com.moneymanager.app.core.designsystem.CashDenominationCountFields
 import com.moneymanager.app.core.designsystem.ColorfulBorderOptionChip
 import com.moneymanager.app.core.designsystem.ColorfulDateFieldCard
 import com.moneymanager.app.core.designsystem.ColorfulDatePickerDialog
@@ -94,9 +98,12 @@ import com.moneymanager.app.core.device.ContactEntry
 import com.moneymanager.app.core.device.ContactsReader
 import com.moneymanager.app.core.device.LocalNotificationHelper
 import com.moneymanager.app.core.domain.AmountExpressionEvaluator
+import com.moneymanager.app.core.domain.CashDenominationCalculator
 import com.moneymanager.app.core.domain.FriendLoanSmsFormatter
 import com.moneymanager.app.core.model.Account
 import com.moneymanager.app.core.model.AccountType
+import com.moneymanager.app.core.model.CashDenominationBreakdown
+import com.moneymanager.app.core.model.CashDenominationKind
 import com.moneymanager.app.core.model.Category
 import com.moneymanager.app.core.model.CurrencyCode
 import com.moneymanager.app.core.model.DateFormatPreference
@@ -145,12 +152,17 @@ fun AddEditTransactionScreen(
     onPickContact: (ContactEntry) -> Unit = {},
     onLoadContacts: (String) -> Unit = {},
     onAutoSmsEnabledChange: (Boolean) -> Unit = {},
+    onDirectBorrowPaidChange: (Boolean) -> Unit = {},
+    onSendLoanSmsNowChange: (Boolean) -> Unit = {},
     onReminderDaysChange: (String) -> Unit = {},
     onAutoSmsTimesChange: (List<String>) -> Unit = {},
     onApplySuggestion: (Transaction) -> Unit = {},
     onSave: () -> Unit,
     onClose: () -> Unit = {},
-    onCreateAccountShortcut: () -> Unit
+    onCreateAccountShortcut: () -> Unit,
+    onCreateCategoryShortcut: () -> Unit = {},
+    onCashDenominationCountChange: (CashDenominationKind, Int, String, Boolean) -> Unit = { _, _, _, _ -> },
+    onUseCashTotal: (Long) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -162,6 +174,43 @@ fun AddEditTransactionScreen(
     val notifPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
+    val directPermissionsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { }
+    fun requestDirectBorrowPermissions(requestSms: Boolean, requestNotifications: Boolean) {
+        val permissions = mutableListOf<String>()
+        if (requestNotifications &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !LocalNotificationHelper.hasNotificationPermission(context)
+        ) {
+            permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (requestSms && ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.SEND_SMS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            permissions.add(Manifest.permission.SEND_SMS)
+        }
+        if (permissions.isNotEmpty()) {
+            directPermissionsLauncher.launch(permissions.toTypedArray())
+        }
+    }
+    fun setDirectBorrowPaid(enabled: Boolean) {
+        if (enabled) {
+            requestDirectBorrowPermissions(
+                requestSms = form.phoneNumber.isNotBlank(),
+                requestNotifications = true
+            )
+        }
+        onDirectBorrowPaidChange(enabled)
+    }
+    fun onLoanContactSelected(entry: ContactEntry) {
+        onPickContact(entry)
+        if (form.isPaidDirectlyForMe && entry.phoneNumber.isNotBlank()) {
+            requestDirectBorrowPermissions(requestSms = true, requestNotifications = false)
+        }
+    }
     val contactsPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -175,7 +224,7 @@ fun AddEditTransactionScreen(
     ) { result ->
         val uri = result.data?.data ?: return@rememberLauncherForActivityResult
         scope.launch {
-            ContactsReader.readContactFromPhoneUri(context, uri)?.let(onPickContact)
+            ContactsReader.readContactFromPhoneUri(context, uri)?.let(::onLoanContactSelected)
         }
     }
     val activeAccounts = remember(accounts) { accounts.filter { it.isActive } }
@@ -205,6 +254,7 @@ fun AddEditTransactionScreen(
     }
     val isEditing = form.existingId != null || form.existingLoanId != null
     val selectedAcc = activeAccounts.find { it.accountId == form.accountId }
+    val selectedDestinationAcc = activeAccounts.find { it.accountId == form.destinationAccountId }
     val isOutgoingMode = (isLoanMode && activeLoanMode == FriendLoanType.LENT) ||
         (!isLoanMode && (form.type == TransactionType.EXPENSE || form.type == TransactionType.TRANSFER))
     val availableMinorForOutgoing: Long? = if (
@@ -238,6 +288,7 @@ fun AddEditTransactionScreen(
         shadowElevation = 16.dp,
         border = BorderStroke(1.2.dp, accent.copy(alpha = 0.35f)),
         modifier = Modifier
+            .imePadding()
             .fillMaxWidth()
             .fillMaxHeight(0.92f)
             .padding(horizontal = 8.dp, vertical = 12.dp)
@@ -312,6 +363,68 @@ fun AddEditTransactionScreen(
                         accent = Color(0xFF0D9488),
                         onClick = { onLoanModeChange(FriendLoanType.BORROWED) }
                     )
+                }
+            }
+
+            if (isLoanMode && activeLoanMode == FriendLoanType.BORROWED) {
+                PremiumCard(contentPadding = PaddingValues(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val enabled = !form.isPaidDirectlyForMe
+                                    setDirectBorrowPaid(enabled)
+                                },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = form.isPaidDirectlyForMe,
+                                onCheckedChange = ::setDirectBorrowPaid
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Paid directly for me", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "They paid a shop on my behalf. This records the debt without adding money to this account.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        if (form.isPaidDirectlyForMe) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = form.sendLoanSmsNow && form.phoneNumber.isNotBlank(),
+                                    onCheckedChange = { enabled ->
+                                        if (enabled && ContextCompat.checkSelfPermission(
+                                                context,
+                                                Manifest.permission.SEND_SMS
+                                            ) != PackageManager.PERMISSION_GRANTED
+                                        ) {
+                                            requestDirectBorrowPermissions(
+                                                requestSms = true,
+                                                requestNotifications = false
+                                            )
+                                        }
+                                        onSendLoanSmsNowChange(enabled)
+                                    },
+                                    enabled = form.phoneNumber.isNotBlank()
+                                )
+                                Text(
+                                    if (form.phoneNumber.isBlank()) {
+                                        "Add a phone number to send an SMS confirmation"
+                                    } else {
+                                        "Send an SMS confirmation when saved"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -560,7 +673,14 @@ fun AddEditTransactionScreen(
                 )
                 AppTextField(
                     value = form.phoneNumber,
-                    onValueChange = onPhoneChange,
+                    onValueChange = {
+                        onPhoneChange(it)
+                        if (form.isPaidDirectlyForMe && it.isNotBlank() &&
+                            ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            requestDirectBorrowPermissions(requestSms = true, requestNotifications = false)
+                        }
+                    },
                     label = { Text("Phone Number (optional · needed for SMS)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     singleLine = true,
@@ -572,15 +692,23 @@ fun AddEditTransactionScreen(
             // Account selector (responsive phone-width grid, 2 initial rows + Show More)
             if (activeAccounts.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = when {
-                            isLoanMode && activeLoanMode == FriendLoanType.LENT -> "Paid From Account"
-                            isLoanMode && activeLoanMode == FriendLoanType.BORROWED -> "Received Into Account"
-                            form.type == TransactionType.TRANSFER -> "From Account"
-                            else -> "Account"
-                        },
-                        style = MaterialTheme.typography.titleSmall
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = when {
+                                isLoanMode && activeLoanMode == FriendLoanType.LENT -> "Paid From Account"
+                                isLoanMode && activeLoanMode == FriendLoanType.BORROWED && form.isPaidDirectlyForMe -> "Repayment Account (not credited)"
+                                isLoanMode && activeLoanMode == FriendLoanType.BORROWED -> "Received Into Account"
+                                form.type == TransactionType.TRANSFER -> "From Account"
+                                else -> "Account"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        AddOptionButton("Add account", onCreateAccountShortcut)
+                    }
                     DynamicWrapExpandableChips(
                         items = activeAccounts,
                         initialVisibleCount = 6,
@@ -619,14 +747,31 @@ fun AddEditTransactionScreen(
             // Destination account for transfer (responsive grid, 2 initial rows + Show More)
             if (!isLoanMode && form.type == TransactionType.TRANSFER && activeAccounts.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(text = "To Account", style = MaterialTheme.typography.titleSmall)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "To Account",
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        AddOptionButton("Add account", onCreateAccountShortcut)
+                    }
                     val destCandidates = activeAccounts.filter { it.accountId != form.accountId }
                     if (destCandidates.isEmpty()) {
-                        Text(
-                            "Add a second active account to make transfers.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AppColors.Warning
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Add a second active account to make transfers.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AppColors.Warning,
+                                modifier = Modifier.weight(1f)
+                            )
+                            AddOptionButton("Add", onCreateAccountShortcut)
+                        }
                     } else {
                         DynamicWrapExpandableChips(
                             items = destCandidates,
@@ -661,31 +806,49 @@ fun AddEditTransactionScreen(
             // Category selector (regular Income / Expense only)
             if (!isLoanMode && form.type != TransactionType.TRANSFER) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(text = "Category", style = MaterialTheme.typography.titleSmall)
-                    DynamicWrapExpandableChips(
-                        items = matchingCategories,
-                        initialVisibleCount = 10,
-                        horizontalSpacing = 7.dp,
-                        verticalSpacing = 7.dp,
-                        accentColor = accent
-                    ) { cat ->
-                        val selected = form.categoryId == cat.categoryId
-                        val catColor = Color(cat.color)
-                        ColorfulBorderOptionChip(
-                            label = cat.name,
-                            selected = selected,
-                            accent = catColor,
-                            onClick = { onCategoryChange(cat.categoryId) },
-                            leadingContent = {
-                                IconBadge(
-                                    icon = AppIcons.byKey(cat.icon),
-                                    tint = if (selected) catColor else Color.White,
-                                    backgroundColor = if (selected) Color.White else catColor,
-                                    size = 22.dp,
-                                    iconSize = 13.dp
-                                )
-                            }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Category",
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f)
                         )
+                        AddOptionButton("Add category", onCreateCategoryShortcut)
+                    }
+                    if (matchingCategories.isEmpty()) {
+                        Text(
+                            "No ${form.type.label.lowercase()} categories yet. Add one to continue.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        DynamicWrapExpandableChips(
+                            items = matchingCategories,
+                            initialVisibleCount = 10,
+                            horizontalSpacing = 7.dp,
+                            verticalSpacing = 7.dp,
+                            accentColor = accent
+                        ) { cat ->
+                            val selected = form.categoryId == cat.categoryId
+                            val catColor = Color(cat.color)
+                            ColorfulBorderOptionChip(
+                                label = cat.name,
+                                selected = selected,
+                                accent = catColor,
+                                onClick = { onCategoryChange(cat.categoryId) },
+                                leadingContent = {
+                                    IconBadge(
+                                        icon = AppIcons.byKey(cat.icon),
+                                        tint = if (selected) catColor else Color.White,
+                                        backgroundColor = if (selected) Color.White else catColor,
+                                        size = 22.dp,
+                                        iconSize = 13.dp
+                                    )
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -731,6 +894,22 @@ fun AddEditTransactionScreen(
                             }
                         )
                     }
+                }
+
+                val cashTransfer = form.type == TransactionType.TRANSFER &&
+                   (selectedAcc?.accountType == AccountType.CASH ||
+                       selectedDestinationAcc?.accountType == AccountType.CASH)
+                if (currency == CurrencyCode.INR && form.paymentMethod == PaymentMethod.CASH &&
+                   (form.type != TransactionType.TRANSFER || cashTransfer)
+                ) {
+                   CashDenominationEntry(
+                       type = form.type,
+                       tenderedCounts = form.cashDenominationCounts,
+                       changeCounts = form.cashChangeCounts,
+                       transactionAmountMinorUnits = typedAmountMinor,
+                       onCountChange = onCashDenominationCountChange,
+                       onUseCalculatedAmount = onUseCashTotal
+                   )
                 }
 
                 AppTextField(
@@ -1066,11 +1245,15 @@ fun AddEditTransactionScreen(
                 Button(
                     onClick = onSave,
                     enabled = !form.isSubmitting && activeAccounts.isNotEmpty() && !exceedsAvailableBalance,
-                    colors = ButtonDefaults.buttonColors(containerColor = accent),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accent,
+                        disabledContainerColor = accent.copy(alpha = 0.16f),
+                        disabledContentColor = accent
+                    ),
                     shape = androidx.compose.foundation.shape.CircleShape,
                     modifier = Modifier
                         .weight(1.4f)
-                        .heightIn(min = 46.dp)
+                        .heightIn(min = 48.dp)
                 ) {
                     Text(
                         when {
@@ -1129,7 +1312,7 @@ fun AddEditTransactionScreen(
             isLoading = form.isLoadingContacts,
             onSearchChange = onLoadContacts,
             onSelect = { entry ->
-                onPickContact(entry)
+                onLoanContactSelected(entry)
                 showContactSearch = false
             },
             onDismiss = { showContactSearch = false }
@@ -1152,18 +1335,158 @@ fun AddEditTransactionScreen(
 }
 
 @Composable
-private fun BalanceStatusIndicator(message: String, isInsufficient: Boolean) {
-    Surface(
-        color = if (isInsufficient) AppColors.Expense.copy(alpha = 0.16f)
-        else AppColors.Income.copy(alpha = 0.14f),
-        shape = RoundedCornerShape(8.dp)
+private fun CashDenominationEntry(
+    type: TransactionType,
+    tenderedCounts: Map<String, String>,
+    changeCounts: Map<String, String>,
+    transactionAmountMinorUnits: Long,
+    onCountChange: (CashDenominationKind, Int, String, Boolean) -> Unit,
+    onUseCalculatedAmount: (Long) -> Unit
+) {
+    var expanded by remember(type) {
+        mutableStateOf(tenderedCounts.isNotEmpty() || changeCounts.isNotEmpty())
+    }
+    val breakdown = CashDenominationBreakdown(
+        tendered = CashDenominationCalculator.fromInputMap(tenderedCounts),
+        changeReturned = if (type == TransactionType.EXPENSE) {
+            CashDenominationCalculator.fromInputMap(changeCounts)
+        } else {
+            emptyList()
+        }
+    )
+    val tenderedTotal = CashDenominationCalculator.totalMinorUnits(breakdown.tendered)
+    val changeTotal = CashDenominationCalculator.totalMinorUnits(breakdown.changeReturned)
+    val calculatedTotal = CashDenominationCalculator.transactionAmountMinorUnits(type, breakdown)
+
+    PremiumCard(contentPadding = PaddingValues(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Cash denominations (optional)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        when (type) {
+                            TransactionType.EXPENSE -> "Count cash paid and change received."
+                            TransactionType.TRANSFER -> "Count the notes and coins being transferred."
+                            TransactionType.INCOME -> "Count the cash received to calculate its total."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                TextButton(onClick = { expanded = !expanded }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(if (expanded) "Hide" else "Count cash")
+                }
+            }
+
+            if (expanded) {
+                HorizontalDivider()
+                if (type == TransactionType.EXPENSE) {
+                    CashDenominationCountFields(
+                        title = "Cash paid",
+                        counts = tenderedCounts,
+                        isChangeReturned = false,
+                        onCountChange = onCountChange
+                    )
+                    CashDenominationCountFields(
+                        title = "Change received",
+                        counts = changeCounts,
+                        isChangeReturned = true,
+                        onCountChange = onCountChange
+                    )
+                    CashDenominationAmountLine("Cash paid", tenderedTotal)
+                    CashDenominationAmountLine("Change received", changeTotal)
+                } else {
+                    CashDenominationCountFields(
+                        title = if (type == TransactionType.TRANSFER) "Cash transferred" else "Cash received",
+                        counts = tenderedCounts,
+                        isChangeReturned = false,
+                        onCountChange = onCountChange
+                    )
+                }
+
+                if (calculatedTotal == null) {
+                    Text(
+                        "Change received cannot be greater than cash paid.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppColors.Expense
+                    )
+                } else {
+                    CashDenominationAmountLine(
+                        when (type) {
+                            TransactionType.EXPENSE -> "Net expense"
+                            TransactionType.TRANSFER -> "Transfer total"
+                            TransactionType.INCOME -> "Cash total"
+                        },
+                        calculatedTotal,
+                        emphasize = true
+                    )
+                    if (calculatedTotal > 0L && calculatedTotal != transactionAmountMinorUnits) {
+                        Text(
+                            "This count differs from the transaction amount.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(
+                            onClick = { onUseCalculatedAmount(calculatedTotal) },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text("Use counted amount")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CashDenominationAmountLine(
+    label: String,
+    amountMinorUnits: Long,
+    emphasize: Boolean = false
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = message,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = if (isInsufficient) AppColors.Expense else AppColors.Income,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+            label,
+            style = if (emphasize) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodySmall,
+            fontWeight = if (emphasize) FontWeight.SemiBold else FontWeight.Normal
         )
+        Text(
+            MoneyFormatter.format(amountMinorUnits, CurrencyCode.INR, maskBalance = false),
+            style = if (emphasize) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodySmall,
+            fontWeight = if (emphasize) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (emphasize) AppColors.Teal else MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+@Composable
+private fun AddOptionButton(
+    label: String,
+    onClick: () -> Unit
+) {
+    TextButton(
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+        modifier = Modifier.heightIn(min = 48.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Add,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
     }
 }

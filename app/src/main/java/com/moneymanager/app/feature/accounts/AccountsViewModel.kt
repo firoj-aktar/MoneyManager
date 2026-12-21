@@ -6,8 +6,12 @@ import com.moneymanager.app.core.common.MoneyFormatter
 import com.moneymanager.app.core.data.FinanceRepository
 import com.moneymanager.app.core.designsystem.BankAccountFormInput
 import com.moneymanager.app.core.domain.AccountReportRow
+import com.moneymanager.app.core.domain.CashDenominationCalculator
+import com.moneymanager.app.core.domain.CashDenominationInventorySummary
 import com.moneymanager.app.core.domain.FinancialCalculator
 import com.moneymanager.app.core.model.AppSettings
+import com.moneymanager.app.core.model.AccountType
+import com.moneymanager.app.core.model.CashDenominationBreakdown
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -19,6 +23,7 @@ import javax.inject.Inject
 
 data class AccountsUiState(
     val rows: List<AccountReportRow> = emptyList(),
+    val cashInventoriesByAccount: Map<String, CashDenominationInventorySummary> = emptyMap(),
     val totalActiveBalanceMinorUnits: Long = 0L,
     val settings: AppSettings = AppSettings(),
     val balanceMasked: Boolean = false,
@@ -44,8 +49,18 @@ class AccountsViewModel @Inject constructor(
             snapshot.friendLoans,
             snapshot.messData.payments
         )
+        val cashInventoriesByAccount = snapshot.accounts
+            .filter { it.accountType == AccountType.CASH }
+            .associate { account ->
+                account.accountId to CashDenominationCalculator.calculateAccountInventory(
+                    accountId = account.accountId,
+                    openingBalanceMinorUnits = account.openingBalanceMinorUnits,
+                    transactions = snapshot.transactions
+                )
+            }
         AccountsUiState(
             rows = rows,
+            cashInventoriesByAccount = cashInventoriesByAccount,
             totalActiveBalanceMinorUnits = FinancialCalculator.calculateTotalActiveBalance(
                 snapshot.accounts,
                 snapshot.transactions,
@@ -121,14 +136,24 @@ class AccountsViewModel @Inject constructor(
         }
     }
 
-    fun addManualAmount(accountId: String, amountInput: String, note: String) {
+    fun addManualAmount(
+        accountId: String,
+        amountInput: String,
+        note: String,
+        cashBreakdown: CashDenominationBreakdown? = null
+    ) {
         val minor = MoneyFormatter.parseToMinorUnits(amountInput)
         if (minor == null || minor <= 0L) {
             _feedback.value = "Enter an amount greater than zero."
             return
         }
         viewModelScope.launch {
-            financeRepository.addManualAmountToAccount(accountId, minor, note)
+            financeRepository.addManualAmountToAccount(
+                accountId = accountId,
+                amountMinorUnits = minor,
+                note = note,
+                cashDenominationBreakdown = cashBreakdown
+            )
                 .onSuccess { _feedback.value = "Amount added & timestamp saved." }
                 .onFailure { _feedback.value = it.message ?: "Failed to add amount." }
         }

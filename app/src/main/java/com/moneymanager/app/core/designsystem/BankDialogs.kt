@@ -58,8 +58,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.moneymanager.app.core.common.DateTimeUtils
 import com.moneymanager.app.core.common.MoneyFormatter
+import com.moneymanager.app.core.domain.CashDenominationCalculator
 import com.moneymanager.app.core.model.Account
 import com.moneymanager.app.core.model.AccountType
+import com.moneymanager.app.core.model.CashDenominationBreakdown
+import com.moneymanager.app.core.model.CashDenominationKind
 import com.moneymanager.app.core.model.CurrencyCode
 import com.moneymanager.app.core.model.DefaultCatalog
 import com.moneymanager.app.core.model.IndianBankCatalog
@@ -702,19 +705,38 @@ fun AddEditBankOrCashDialog(
 /**
  * Compact interactive manual amount addition modal storing exact date & 12-hour timestamp.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun QuickAddAmountDialog(
     account: Account,
     currency: CurrencyCode,
     onDismiss: () -> Unit,
-    onConfirm: (amountInput: String, note: String) -> Unit
+    onConfirm: (amountInput: String, note: String, cashBreakdown: CashDenominationBreakdown?) -> Unit
 ) {
     var amount by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
+    var cashCounts by remember(account.accountId) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var showCashCounts by remember(account.accountId) { mutableStateOf(false) }
+    var amountMode by remember(account.accountId) { mutableStateOf("DIRECT") } // DIRECT, COUNT
+    val isIndianCashAccount = account.accountType == AccountType.CASH && currency == CurrencyCode.INR
+    val countedCash = CashDenominationCalculator.fromInputMap(cashCounts)
+    val countedTotalMinorUnits = CashDenominationCalculator.totalMinorUnits(countedCash)
+    val enteredAmountMinorUnits = MoneyFormatter.parseToMinorUnits(amount)
+    val cashCountMatchesAmount = !isIndianCashAccount ||
+        countedCash.isEmpty() ||
+        enteredAmountMinorUnits == countedTotalMinorUnits
     val nowLabel = remember { DateTimeUtils.formatDateTime(DateTimeUtils.nowUtcIso()) }
+    val quickAmounts = remember(currency) {
+        when (currency) {
+            CurrencyCode.INR -> listOf(100L, 200L, 500L, 1000L, 2000L)
+            CurrencyCode.USD -> listOf(5L, 10L, 20L, 50L, 100L)
+            CurrencyCode.EUR -> listOf(5L, 10L, 20L, 50L, 100L)
+            else -> listOf(10L, 20L, 50L, 100L, 500L)
+        }
+    }
 
     CompactInteractiveDialog(
-        title = "Add Money · ${account.accountName}",
+        title = "Add Money - ${account.accountName}",
         onDismiss = onDismiss,
         leadingContent = {
             BankLogoBadge(
@@ -728,9 +750,14 @@ fun QuickAddAmountDialog(
         },
         headerGradientColors = listOf(Color(0xFF0E6B47), AppColors.Income),
         confirmButton = {
+            val savedBreakdown = if (isIndianCashAccount && countedCash.isNotEmpty()) {
+                CashDenominationBreakdown(tendered = countedCash)
+            } else {
+                null
+            }
             Button(
-                onClick = { onConfirm(amount, note) },
-                enabled = amount.isNotBlank(),
+                onClick = { onConfirm(amount, note, savedBreakdown) },
+                enabled = amount.isNotBlank() && cashCountMatchesAmount,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                 modifier = Modifier.heightIn(min = 36.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.Income)
@@ -750,6 +777,23 @@ fun QuickAddAmountDialog(
                 style = MaterialTheme.typography.labelSmall,
                 color = AppColors.Teal
             )
+            if (isIndianCashAccount) {
+                Text("How do you want to add cash?", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ColorfulBorderOptionChip(
+                        label = "Direct amount",
+                        selected = amountMode == "DIRECT",
+                        accent = AppColors.Teal,
+                        onClick = { amountMode = "DIRECT" }
+                    )
+                    ColorfulBorderOptionChip(
+                        label = "Count notes & coins",
+                        selected = amountMode == "COUNT",
+                        accent = AppColors.Income,
+                        onClick = { amountMode = "COUNT"; showCashCounts = true }
+                    )
+                }
+            }
             AppTextField(
                 value = amount,
                 onValueChange = { amount = it },
@@ -758,6 +802,81 @@ fun QuickAddAmountDialog(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
+            Text("Quick choose amount", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                quickAmounts.forEach { qa ->
+                    val label = "${currency.symbol}$qa"
+                    ColorfulBorderOptionChip(
+                        label = label,
+                        selected = enteredAmountMinorUnits == qa * 100L,
+                        accent = Color(0xFF0284C7),
+                        onClick = { amount = MoneyFormatter.minorToEditableString(qa * 100L) }
+                    )
+                }
+            }
+            if (isIndianCashAccount) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Cash denominations (optional)", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Count notes and coins to calculate the total.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    TextButton(
+                        onClick = { showCashCounts = !showCashCounts; if (showCashCounts) amountMode = "COUNT" },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text(if (showCashCounts) "Hide" else "Count cash")
+                    }
+                }
+                if (showCashCounts || amountMode == "COUNT") {
+                    CashDenominationCountFields(
+                        title = "Cash received",
+                        counts = cashCounts,
+                        isChangeReturned = false,
+                        onCountChange = { kind, denomination, count, _ ->
+                            val key = CashDenominationCalculator.inputKey(kind, denomination)
+                            cashCounts = cashCounts + (key to count.filter(Char::isDigit).take(5))
+                        }
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Counted total", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            MoneyFormatter.format(countedTotalMinorUnits, currency),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AppColors.Teal
+                        )
+                    }
+                    if (
+                        countedTotalMinorUnits > 0L &&
+                        enteredAmountMinorUnits != countedTotalMinorUnits
+                    ) {
+                        Text(
+                            "Counted total differs from the amount above.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(
+                            onClick = {
+                                amount = MoneyFormatter.minorToEditableString(countedTotalMinorUnits)
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text("Use counted total")
+                        }
+                    }
+                }
+            }
             AppTextField(
                 value = note,
                 onValueChange = { note = it },
@@ -815,8 +934,12 @@ fun QuickTransferDialog(
                 onClick = { onTransfer(sourceId, destId, amount, note) },
                 enabled = active.size >= 2 && sourceId.isNotBlank() && destId.isNotBlank() && sourceId != destId && amount.isNotBlank() && !exceedsBalance,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                modifier = Modifier.heightIn(min = 36.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
+                modifier = Modifier.heightIn(min = 48.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AppColors.Teal,
+                    disabledContainerColor = AppColors.Teal.copy(alpha = 0.16f),
+                    disabledContentColor = AppColors.Teal
+                )
             ) { Text("Transfer", style = MaterialTheme.typography.labelMedium) }
         },
         dismissButton = {

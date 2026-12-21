@@ -738,9 +738,20 @@ private fun FriendLoanCard(
                             )
                         }
                         Text(
-                            text = "${account?.accountName ?: "Account"} · ${DateTimeUtils.formatDate(loan.loanDate, dateFormat)}",
+                            text = if (loan.isPaidDirectlyForBorrower) {
+                                "Repayment from ${account?.accountName ?: "Account"} · ${DateTimeUtils.formatDate(loan.loanDate, dateFormat)}"
+                            } else {
+                                "${account?.accountName ?: "Account"} · ${DateTimeUtils.formatDate(loan.loanDate, dateFormat)}"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (loan.isPaidDirectlyForBorrower) {
+                        Text(
+                            "Paid directly at shop · no money added to account",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AppColors.Teal
                         )
                     }
                 }

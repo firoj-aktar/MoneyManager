@@ -12,6 +12,7 @@ import com.moneymanager.app.core.domain.PeriodSummary
 import com.moneymanager.app.core.model.Account
 import com.moneymanager.app.core.model.AccountType
 import com.moneymanager.app.core.model.AppSettings
+import com.moneymanager.app.core.model.CashDenominationBreakdown
 import com.moneymanager.app.core.model.Category
 import com.moneymanager.app.core.model.PendingRecurringOccurrence
 import com.moneymanager.app.core.model.PrivacyVisibilityState
@@ -353,14 +354,24 @@ class DashboardViewModel @Inject constructor(
         }
     }
 
-    fun addManualAmount(accountId: String, amountInput: String, note: String) {
+    fun addManualAmount(
+        accountId: String,
+        amountInput: String,
+        note: String,
+        cashBreakdown: CashDenominationBreakdown? = null
+    ) {
         val minor = MoneyFormatter.parseToMinorUnits(amountInput)
         if (minor == null || minor <= 0L) {
             _feedback.value = "Enter an amount greater than zero."
             return
         }
         viewModelScope.launch {
-            financeRepository.addManualAmountToAccount(accountId, minor, note)
+            financeRepository.addManualAmountToAccount(
+                accountId = accountId,
+                amountMinorUnits = minor,
+                note = note,
+                cashDenominationBreakdown = cashBreakdown
+            )
                 .onSuccess { _feedback.value = "Amount added & timestamp saved." }
                 .onFailure { _feedback.value = it.message ?: "Failed to add amount." }
         }

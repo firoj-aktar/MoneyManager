@@ -11,6 +11,9 @@ import com.moneymanager.app.core.model.AppLanguage
 data class AppStrings(
     val appName: String,
     val navDashboard: String,
+    val navSearch: String,
+    val navAlerts: String,
+    val navHistory: String,
     val navTransactions: String,
     val navBudgets: String,
     val navReports: String,
@@ -53,6 +56,9 @@ data class AppStrings(
         val English = AppStrings(
             appName = "Money Manager",
             navDashboard = "Dashboard",
+            navSearch = "Search",
+            navAlerts = "Alerts",
+            navHistory = "History",
             navTransactions = "Transactions",
             navBudgets = "Budgets",
             navReports = "Reports",
@@ -95,6 +101,9 @@ data class AppStrings(
         val Hindi = AppStrings(
             appName = "मनी मैनेजर",
             navDashboard = "डैशबोर्ड",
+            navSearch = "खोज",
+            navAlerts = "सूचनाएँ",
+            navHistory = "इतिहास",
             navTransactions = "लेन-देन",
             navBudgets = "बजट",
             navReports = "रिपोर्ट",
@@ -137,6 +146,9 @@ data class AppStrings(
         val Bengali = AppStrings(
             appName = "মানি ম্যানেজার",
             navDashboard = "ড্যাশবোর্ড",
+            navSearch = "অনুসন্ধান",
+            navAlerts = "সতর্কতা",
+            navHistory = "ইতিহাস",
             navTransactions = "লেনদেন",
             navBudgets = "বাজেট",
             navReports = "রিপোর্ট",

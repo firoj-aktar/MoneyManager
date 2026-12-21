@@ -109,7 +109,8 @@ object FriendLoanSmsFormatter {
         totalMinorUnits: Long = remainingMinorUnits,
         paidMinorUnits: Long = 0L,
         paymentHistoryLines: List<String> = emptyList(),
-        isSettled: Boolean = false
+        isSettled: Boolean = false,
+        isPaidDirectlyForBorrower: Boolean = false
     ): String {
         val safeName = friendName.trim().ifBlank { "there" }
         val totalText = MoneyFormatter.format(totalMinorUnits.coerceAtLeast(remainingMinorUnits), currency, maskBalance = false)
@@ -149,8 +150,17 @@ object FriendLoanSmsFormatter {
 
             FriendLoanType.BORROWED -> buildString {
                 append("REPAYMENT NOTE (BORROWED)\n")
-                append("Hi $safeName, this is a record update for the money borrowed from you on $loanDateText.\n")
+                append(
+                    if (isPaidDirectlyForBorrower) {
+                        "Hi $safeName, thank you for paying this amount directly for me on $loanDateText.\n"
+                    } else {
+                        "Hi $safeName, this is a record update for the money borrowed from you on $loanDateText.\n"
+                    }
+                )
                 append("Total Borrowed: $totalText\n")
+                if (isPaidDirectlyForBorrower) {
+                    append("This amount was paid directly for me and was not deposited into my account.\n")
+                }
                 if (paidMinorUnits > 0L) {
                     append("Already Repaid: $paidText\n")
                 }
@@ -258,7 +268,8 @@ object FriendLoanSmsFormatter {
             totalMinorUnits = loan.amountMinorUnits,
             paidMinorUnits = paid,
             paymentHistoryLines = buildPaymentHistoryLines(loan, currency, dateFormat),
-            isSettled = settled
+            isSettled = settled,
+            isPaidDirectlyForBorrower = loan.isPaidDirectlyForBorrower
         )
     }
 }

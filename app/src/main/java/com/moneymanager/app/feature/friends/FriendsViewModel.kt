@@ -50,13 +50,15 @@ data class FriendLoanFormInput(
     val amountInput: String = "",
     val accountId: String = "",
     val loanDate: String = DateTimeUtils.todayIso(),
+    val dueDate: String = "",
     val notes: String = "",
     val autoSmsEnabled: Boolean = true,
     val reminderAfterDaysInput: String = "7",
     val autoSmsTimes: List<String> = listOf("09:00"),
     val customSmsMessage: String = "",
     val sendSmsNow: Boolean = false,
-    val setPhoneNotification: Boolean = false
+    val setPhoneNotification: Boolean = false,
+    val isPaidDirectlyForBorrower: Boolean = false
 )
 
 data class FriendsUiState(
@@ -214,7 +216,9 @@ class FriendsViewModel @Inject constructor(
                     reminderAfterDays = days,
                     customSmsMessage = customMsg,
                     sendSmsNow = input.sendSmsNow,
-                    autoSmsTimes = input.autoSmsTimes
+                    autoSmsTimes = input.autoSmsTimes,
+                    isPaidDirectlyForBorrower = input.isPaidDirectlyForBorrower,
+                    dueDate = input.dueDate
                 )
             } else {
                 financeRepository.updateFriendLoan(
@@ -230,7 +234,9 @@ class FriendsViewModel @Inject constructor(
                     autoSmsEnabled = input.autoSmsEnabled,
                     reminderAfterDays = days,
                     customSmsMessage = customMsg,
-                    autoSmsTimes = input.autoSmsTimes
+                    autoSmsTimes = input.autoSmsTimes,
+                    isPaidDirectlyForBorrower = input.isPaidDirectlyForBorrower,
+                    dueDate = input.dueDate
                 )
             }
 

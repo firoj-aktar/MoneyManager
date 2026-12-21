@@ -10,13 +10,19 @@ import com.moneymanager.app.core.data.FriendReminderSmsWorker
 import com.moneymanager.app.core.data.PaymentReminderWorker
 import com.moneymanager.app.core.device.ContactEntry
 import com.moneymanager.app.core.device.ContactsReader
+import com.moneymanager.app.core.device.LocalNotificationHelper
+import com.moneymanager.app.core.device.SmsSendResult
 import com.moneymanager.app.core.domain.AmountExpressionEvaluator
+import com.moneymanager.app.core.domain.CashDenominationCalculator
 import com.moneymanager.app.core.domain.MessMessageFormatter
 import com.moneymanager.app.core.domain.TransactionFilterEngine
 import com.moneymanager.app.core.domain.TransactionQuery
 import com.moneymanager.app.core.model.Account
+import com.moneymanager.app.core.model.AccountType
 import com.moneymanager.app.core.model.AppSettings
 import com.moneymanager.app.core.model.Category
+import com.moneymanager.app.core.model.CashDenominationBreakdown
+import com.moneymanager.app.core.model.CashDenominationKind
 import com.moneymanager.app.core.model.FriendLoan
 import com.moneymanager.app.core.model.FriendLoanPayment
 import com.moneymanager.app.core.model.FriendLoanType
@@ -24,6 +30,7 @@ import com.moneymanager.app.core.model.MessConfig
 import com.moneymanager.app.core.model.MessMember
 import com.moneymanager.app.core.model.MessPaymentRecord
 import com.moneymanager.app.core.model.PaymentMethod
+import com.moneymanager.app.core.model.SmsDeliveryStatus
 import com.moneymanager.app.core.model.Transaction
 import com.moneymanager.app.core.model.TransactionSort
 import com.moneymanager.app.core.model.TransactionType
@@ -133,6 +140,8 @@ data class AddEditTransactionState(
     val tagsInput: String = "",
     val transactionDate: String = DateTimeUtils.todayIso(),
     val paymentMethod: PaymentMethod = PaymentMethod.UPI,
+    val cashDenominationCounts: Map<String, String> = emptyMap(),
+    val cashChangeCounts: Map<String, String> = emptyMap(),
     val isRefundOrReversal: Boolean = false,
     val isAmountHidden: Boolean = false,
     val setReminder: Boolean = false,
@@ -142,6 +151,8 @@ data class AddEditTransactionState(
     val personName: String = "",
     val phoneNumber: String = "",
     val isFromContacts: Boolean = false,
+    val isPaidDirectlyForMe: Boolean = false,
+    val sendLoanSmsNow: Boolean = false,
     val autoSmsEnabled: Boolean = false,
     val reminderAfterDaysInput: String = "7",
     val autoSmsTimes: List<String> = listOf("09:00"),
@@ -451,6 +462,7 @@ class TransactionsViewModel @Inject constructor(
                 personName = existingLoan.friendName,
                 phoneNumber = existingLoan.phoneNumber,
                 isFromContacts = existingLoan.isFromContacts,
+                isPaidDirectlyForMe = existingLoan.isPaidDirectlyForBorrower,
                 autoSmsEnabled = existingLoan.autoSmsEnabled,
                 reminderAfterDaysInput = existingLoan.reminderAfterDays.toString(),
                 autoSmsTimes = existingLoan.autoSmsTimes.takeIf { it.isNotEmpty() }?.take(6) ?: listOf("09:00"),
@@ -476,6 +488,12 @@ class TransactionsViewModel @Inject constructor(
                 tagsInput = existing.tags.joinToString(", "),
                 transactionDate = existing.transactionDate,
                 paymentMethod = existing.paymentMethod,
+                cashDenominationCounts = CashDenominationCalculator.toInputMap(
+                    existing.cashDenominationBreakdown?.tendered.orEmpty()
+                ),
+                cashChangeCounts = CashDenominationCalculator.toInputMap(
+                    existing.cashDenominationBreakdown?.changeReturned.orEmpty()
+                ),
                 isRefundOrReversal = existing.isRefundOrReversal,
                 isAmountHidden = existing.isAmountHidden,
                 originalOutgoingAccountId = if (existing.transactionType == TransactionType.EXPENSE || existing.transactionType == TransactionType.TRANSFER) existing.accountId else null,
@@ -565,11 +583,26 @@ class TransactionsViewModel @Inject constructor(
         } else current.isAmountHidden
         _formState.value = current.copy(
             loanMode = loanType,
+            isPaidDirectlyForMe = loanType == FriendLoanType.BORROWED && current.isPaidDirectlyForMe,
+            sendLoanSmsNow = loanType == FriendLoanType.BORROWED && current.sendLoanSmsNow,
             categoryId = null,
             destinationAccountId = null,
             isAmountHidden = nextHidden,
             errorMessage = null
         )
+    }
+
+    fun onFormDirectBorrowPaidChange(enabled: Boolean) {
+        _formState.value = _formState.value.copy(
+            isPaidDirectlyForMe = enabled,
+            sendLoanSmsNow = enabled,
+            setReminder = if (enabled) true else _formState.value.setReminder,
+            errorMessage = null
+        )
+    }
+
+    fun onFormSendLoanSmsNowChange(enabled: Boolean) {
+        _formState.value = _formState.value.copy(sendLoanSmsNow = enabled)
     }
 
     fun onFormPersonNameChange(name: String) {
@@ -581,11 +614,13 @@ class TransactionsViewModel @Inject constructor(
     }
 
     fun onFormPhoneChange(phone: String) {
-        val clearedAuto = if (phone.isBlank()) false else _formState.value.autoSmsEnabled
+        val current = _formState.value
+        val clearedAuto = if (phone.isBlank()) false else current.autoSmsEnabled
         _formState.value = _formState.value.copy(
             phoneNumber = phone,
             isFromContacts = false,
             autoSmsEnabled = clearedAuto,
+            sendLoanSmsNow = current.sendLoanSmsNow && phone.isNotBlank(),
             errorMessage = null
         )
     }
@@ -595,6 +630,7 @@ class TransactionsViewModel @Inject constructor(
             personName = entry.name,
             phoneNumber = entry.phoneNumber,
             isFromContacts = true,
+            sendLoanSmsNow = _formState.value.sendLoanSmsNow && entry.phoneNumber.isNotBlank(),
             errorMessage = null
         )
     }
@@ -774,6 +810,34 @@ class TransactionsViewModel @Inject constructor(
         _formState.value = _formState.value.copy(paymentMethod = method, errorMessage = null)
     }
 
+    fun onCashDenominationCountChange(
+        kind: CashDenominationKind,
+        denominationRupees: Int,
+        rawCount: String,
+        isChangeReturned: Boolean
+    ) {
+        val key = CashDenominationCalculator.inputKey(kind, denominationRupees)
+        val count = rawCount.filter(Char::isDigit).take(5)
+        val current = _formState.value
+        val counts = if (isChangeReturned) current.cashChangeCounts else current.cashDenominationCounts
+        val updatedCounts = counts.toMutableMap().apply { put(key, count) }
+        _formState.value = if (isChangeReturned) {
+            current.copy(cashChangeCounts = updatedCounts, errorMessage = null)
+        } else {
+            current.copy(cashDenominationCounts = updatedCounts, errorMessage = null)
+        }
+    }
+
+    fun onUseCashTotal(minorUnits: Long) {
+        if (minorUnits <= 0L) return
+        _formState.value = _formState.value.copy(
+            amountInput = MoneyFormatter.minorToEditableString(minorUnits),
+            calculatedPreview = null,
+            calcError = null,
+            errorMessage = null
+        )
+    }
+
     fun onFormRefundToggle(enabled: Boolean) {
         _formState.value = _formState.value.copy(isRefundOrReversal = enabled)
     }
@@ -819,6 +883,12 @@ class TransactionsViewModel @Inject constructor(
             notes = tx.notes.orEmpty(),
             tagsInput = tx.tags.joinToString(", "),
             paymentMethod = tx.paymentMethod,
+            cashDenominationCounts = CashDenominationCalculator.toInputMap(
+                tx.cashDenominationBreakdown?.tendered.orEmpty()
+            ),
+            cashChangeCounts = CashDenominationCalculator.toInputMap(
+                tx.cashDenominationBreakdown?.changeReturned.orEmpty()
+            ),
             isAmountHidden = tx.isAmountHidden,
             calculatedPreview = null,
             calcError = null,
@@ -839,6 +909,42 @@ class TransactionsViewModel @Inject constructor(
         if (amountMinor == null || amountMinor <= 0L) {
             _formState.value = form.copy(errorMessage = "Enter a valid amount greater than zero.")
             return
+        }
+        val cashTendered = CashDenominationCalculator.fromInputMap(form.cashDenominationCounts)
+        val cashChange = CashDenominationCalculator.fromInputMap(form.cashChangeCounts)
+        val hasCashCounts = when (form.type) {
+            TransactionType.INCOME -> cashTendered.isNotEmpty()
+            TransactionType.EXPENSE -> cashTendered.isNotEmpty() || cashChange.isNotEmpty()
+            TransactionType.TRANSFER -> cashTendered.isNotEmpty()
+        }
+        val accountsById = financeRepository.snapshot.value.accounts.associateBy { it.accountId }
+        val cashTransfer = form.type == TransactionType.TRANSFER && (
+            accountsById[form.accountId.orEmpty()]?.accountType == AccountType.CASH ||
+                form.destinationAccountId?.let(accountsById::get)?.accountType == AccountType.CASH
+            )
+        val shouldTrackCash = form.paymentMethod == PaymentMethod.CASH &&
+            (form.type != TransactionType.TRANSFER || cashTransfer)
+        if (
+            shouldTrackCash &&
+            hasCashCounts
+        ) {
+            val countedAmount = CashDenominationCalculator.transactionAmountMinorUnits(
+                form.type,
+                CashDenominationBreakdown(
+                    tendered = cashTendered,
+                    changeReturned = if (form.type == TransactionType.EXPENSE) cashChange else emptyList()
+                )
+            )
+            if (countedAmount == null) {
+                _formState.value = form.copy(errorMessage = "Change returned cannot exceed the cash paid.")
+                return
+            }
+            if (countedAmount != amountMinor) {
+                _formState.value = form.copy(
+                    errorMessage = "Cash count total must match the transaction amount. Use the counted amount or update the count."
+                )
+                return
+            }
         }
         if (form.accountId.isNullOrBlank()) {
             _formState.value = form.copy(errorMessage = "Please select or create an account first.")
@@ -872,8 +978,9 @@ class TransactionsViewModel @Inject constructor(
                         autoSmsEnabled = form.autoSmsEnabled && hasPhone,
                         reminderAfterDays = days,
                         customSmsMessage = null,
-                        sendSmsNow = false,
-                        autoSmsTimes = form.autoSmsTimes
+                        sendSmsNow = form.sendLoanSmsNow && hasPhone,
+                        autoSmsTimes = form.autoSmsTimes,
+                        isPaidDirectlyForBorrower = form.isPaidDirectlyForMe
                     )
                 } else {
                     financeRepository.updateFriendLoan(
@@ -889,10 +996,18 @@ class TransactionsViewModel @Inject constructor(
                         autoSmsEnabled = form.autoSmsEnabled && hasPhone,
                         reminderAfterDays = days,
                         customSmsMessage = existingLoan?.customSmsMessage,
-                        autoSmsTimes = form.autoSmsTimes
+                        autoSmsTimes = form.autoSmsTimes,
+                        isPaidDirectlyForBorrower = form.isPaidDirectlyForMe
                     )
                 }
                 result.onSuccess { savedLoan ->
+                    var immediateSmsResult: SmsSendResult? = null
+                    var immediateSmsError: String? = null
+                    if (form.existingLoanId != null && form.sendLoanSmsNow && hasPhone) {
+                        financeRepository.sendFriendLoanSmsNow(savedLoan.loanId)
+                            .onSuccess { immediateSmsResult = it }
+                            .onFailure { immediateSmsError = it.message ?: "send failed" }
+                    }
                     if (savedLoan.isAmountHidden != form.isAmountHidden) {
                         financeRepository.toggleFriendLoanAmountVisibility(savedLoan.loanId)
                     }
@@ -913,7 +1028,7 @@ class TransactionsViewModel @Inject constructor(
                         } else {
                             "Collect from ${savedLoan.friendName}"
                         }
-                        financeRepository.savePaymentReminder(
+                        val reminderResult = financeRepository.savePaymentReminder(
                             title = remTitle,
                             amountMinorUnits = amountMinor,
                             dueDate = form.reminderDate,
@@ -921,13 +1036,35 @@ class TransactionsViewModel @Inject constructor(
                             note = form.reminderNote.ifBlank { form.notes },
                             linkedType = if (savedLoan.loanType == FriendLoanType.BORROWED) "LOAN_BORROWED" else "LOAN_LENT",
                             linkedId = savedLoan.loanId
-                        ).onSuccess { rem ->
+                        )
+                        reminderResult.onSuccess { rem ->
                             PaymentReminderWorker.scheduleForReminder(appContext, rem)
-                            remSuffix = " Reminder set!"
+                            remSuffix = if (LocalNotificationHelper.hasNotificationPermission(appContext)) {
+                                " Reminder set!"
+                            } else {
+                                " Reminder saved; allow notifications to receive alerts."
+                            }
+                        }.onFailure { error ->
+                            remSuffix = " Reminder not set: ${error.message ?: "save failed"}."
                         }
                     }
                     _formState.value = _formState.value.copy(isSubmitting = false, errorMessage = null)
-                    _feedback.value = (if (form.existingLoanId == null) "${loanMode.shortLabel} saved & synced to History." else "${loanMode.shortLabel} updated.") + remSuffix
+                    val smsSuffix = when {
+                        !form.sendLoanSmsNow || !hasPhone -> ""
+                        immediateSmsError != null -> " SMS failed: $immediateSmsError."
+                        immediateSmsResult is SmsSendResult.Sent ||
+                            (form.existingLoanId == null && savedLoan.smsStatus == SmsDeliveryStatus.SENT) -> " SMS sent."
+                        immediateSmsResult == SmsSendResult.PermissionDenied ||
+                            (form.existingLoanId == null && savedLoan.smsStatus == SmsDeliveryStatus.PERMISSION_REQUIRED) -> " SMS not sent: allow SMS permission."
+                        immediateSmsResult is SmsSendResult.Failed ||
+                            (form.existingLoanId == null && savedLoan.smsStatus == SmsDeliveryStatus.FAILED) -> {
+                            val reason = (immediateSmsResult as? SmsSendResult.Failed)?.reason
+                                ?: savedLoan.lastSmsError.orEmpty()
+                            " SMS failed: $reason."
+                        }
+                        else -> ""
+                    }
+                    _feedback.value = (if (form.existingLoanId == null) "${loanMode.shortLabel} saved & synced to History." else "${loanMode.shortLabel} updated.") + remSuffix + smsSuffix
                     onSuccess()
                 }.onFailure { err ->
                     _formState.value = _formState.value.copy(
@@ -954,6 +1091,15 @@ class TransactionsViewModel @Inject constructor(
                 transactionDate = form.transactionDate,
                 tags = tags,
                 paymentMethod = form.paymentMethod,
+                cashDenominationBreakdown = if (
+                    shouldTrackCash &&
+                    hasCashCounts
+                ) {
+                    CashDenominationBreakdown(
+                        tendered = cashTendered,
+                        changeReturned = if (form.type == TransactionType.EXPENSE) cashChange else emptyList()
+                    )
+                } else null,
                 isRefundOrReversal = form.isRefundOrReversal,
                 isAmountHidden = form.isAmountHidden
             )

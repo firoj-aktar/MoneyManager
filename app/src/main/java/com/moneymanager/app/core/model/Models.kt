@@ -21,7 +21,27 @@ data class Transaction(
     val recurringOccurrenceDate: String? = null,
     val isRefundOrReversal: Boolean = false,
     val reversalOfTransactionId: String? = null,
-    val isAmountHidden: Boolean = false
+    val isAmountHidden: Boolean = false,
+    val cashDenominationBreakdown: CashDenominationBreakdown? = null
+)
+
+@Serializable
+enum class CashDenominationKind {
+    COIN,
+    NOTE
+}
+
+@Serializable
+data class CashDenominationCount(
+    val kind: CashDenominationKind,
+    val denominationRupees: Int,
+    val count: Int
+)
+
+@Serializable
+data class CashDenominationBreakdown(
+    val tendered: List<CashDenominationCount> = emptyList(),
+    val changeReturned: List<CashDenominationCount> = emptyList()
 )
 
 @Serializable
@@ -205,8 +225,9 @@ data class FriendLoan(
     val phoneNumber: String,
     val isFromContacts: Boolean = false,
     val amountMinorUnits: Long,
-    val accountId: String,
+    val accountId: String = "",
     val loanDate: String, // ISO yyyy-MM-dd
+    val dueDate: String? = null, // ISO yyyy-MM-dd optional pay/collect due date
     val notes: String? = null,
     val autoSmsEnabled: Boolean = false,
     val reminderAfterDays: Int = 7,
@@ -219,6 +240,7 @@ data class FriendLoan(
     val lastSmsSentAt: String? = null, // ISO UTC Instant
     val lastAutoSmsDate: String? = null, // ISO yyyy-MM-dd for strict idempotency
     val lastSmsError: String? = null,
+    val isPaidDirectlyForBorrower: Boolean = false,
     val isSettled: Boolean = false,
     val isAmountHidden: Boolean = false,
     val payments: List<FriendLoanPayment> = emptyList(),
