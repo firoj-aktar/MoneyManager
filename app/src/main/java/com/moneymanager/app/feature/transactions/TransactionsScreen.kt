@@ -566,16 +566,24 @@ fun TransactionsScreen(
                                     else -> AppColors.Income
                                 }
                                 val sign = when {
-                                    loan.loanType == FriendLoanType.LENT -> "-"
                                     loan.isPaidDirectlyForBorrower -> ""
+                                    loan.loanType == FriendLoanType.LENT -> "-"
                                     else -> "+"
                                 }
                                 UnifiedExternalEntryCard(
                                     title = loan.friendName,
-                                    badgeLabel = if (loan.isPaidDirectlyForBorrower) "Paid Directly" else loan.loanType.shortLabel,
+                                    badgeLabel = when {
+                                        loan.isPaidDirectlyForBorrower && loan.loanType == FriendLoanType.BORROWED -> "Not Added"
+                                        loan.isPaidDirectlyForBorrower && loan.loanType == FriendLoanType.LENT -> "Not Deducted"
+                                        else -> loan.loanType.shortLabel
+                                    },
                                     badgeColor = accent,
                                     icon = Icons.Rounded.Payments,
-                                    subtitle = "${if (loan.isPaidDirectlyForBorrower) "Repayment from " else ""}${acc?.accountName ?: "Account"} · ${DateTimeUtils.formatDateTime(loan.createdAt, state.settings.dateFormat)}",
+                                    subtitle = when {
+                                        loan.isPaidDirectlyForBorrower -> "No bank/cash affected · ${DateTimeUtils.formatDateTime(loan.createdAt, state.settings.dateFormat)}"
+                                        acc != null -> "${acc.accountName} · ${DateTimeUtils.formatDateTime(loan.createdAt, state.settings.dateFormat)}"
+                                        else -> "Direct · ${DateTimeUtils.formatDateTime(loan.createdAt, state.settings.dateFormat)}"
+                                    },
                                     trailingLabel = "Lend & Borrow",
                                     amountText = "$sign${MoneyFormatter.format(loan.amountMinorUnits, state.settings.currency)}",
                                     amountColor = accent,

@@ -104,17 +104,29 @@ fun AddEditFriendLoanDialog(
     onRequestSystemContactPicker: () -> Unit,
     onRequestSmsPermission: () -> Unit,
     onDismiss: () -> Unit,
-    onSave: (FriendLoanFormInput) -> Unit
+    onSave: (FriendLoanFormInput) -> Unit,
+    existingLoans: List<FriendLoan> = emptyList(),
+    prefillLoanType: FriendLoanType? = null,
+    prefillFriendName: String = "",
+    prefillPhoneNumber: String = "",
+    prefillIsFromContacts: Boolean = false
 ) {
-    var loanType by remember { mutableStateOf(existing?.loanType ?: FriendLoanType.LENT) }
-    var friendName by remember { mutableStateOf(existing?.friendName ?: "") }
-    var phoneNumber by remember { mutableStateOf(existing?.phoneNumber ?: "") }
-    var isFromContacts by remember { mutableStateOf(existing?.isFromContacts ?: false) }
+    var loanType by remember { mutableStateOf(existing?.loanType ?: prefillLoanType ?: FriendLoanType.LENT) }
+    var friendName by remember { mutableStateOf(existing?.friendName ?: prefillFriendName) }
+    var phoneNumber by remember { mutableStateOf(existing?.phoneNumber ?: prefillPhoneNumber) }
+    var isFromContacts by remember { mutableStateOf(existing?.isFromContacts ?: prefillIsFromContacts) }
     var amountInput by remember {
         mutableStateOf(existing?.amountMinorUnits?.let { MoneyFormatter.minorToEditableString(it) } ?: "")
     }
+    var recordOnly by remember { mutableStateOf(existing?.isPaidDirectlyForBorrower == true) }
     var accountId by remember {
-        mutableStateOf(existing?.accountId ?: activeAccounts.firstOrNull()?.accountId.orEmpty())
+        mutableStateOf(
+            when {
+                existing?.isPaidDirectlyForBorrower == true -> ""
+                existing != null -> existing.accountId
+                else -> activeAccounts.firstOrNull()?.accountId.orEmpty()
+            }
+        )
     }
     var loanDate by remember { mutableStateOf(existing?.loanDate ?: DateTimeUtils.todayIso()) }
     var dueDate by remember { mutableStateOf(existing?.dueDate ?: "") }
@@ -129,7 +141,6 @@ fun AddEditFriendLoanDialog(
     var customSms by remember { mutableStateOf(existing?.customSmsMessage ?: "") }
     var sendSmsNow by remember { mutableStateOf(false) }
     var setPhoneNotification by remember { mutableStateOf(existing?.loanType == FriendLoanType.BORROWED || existing == null) }
-    var recordBorrowOnly by remember { mutableStateOf(existing?.isPaidDirectlyForBorrower == true) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showDueDatePicker by remember { mutableStateOf(false) }
     var showReminderDatePicker by remember { mutableStateOf(false) }
@@ -145,27 +156,77 @@ fun AddEditFriendLoanDialog(
         }
     }
 
+    val matchedActiveLoan = remember(existing, existingLoans, loanType, phoneNumber) {
+        if (existing != null) null
+        else FriendLoanSmsFormatter.findMatchingActiveLoan(existingLoans, loanType, phoneNumber)
+    }
+
     val reminderDays = reminderDaysInput.toIntOrNull()?.coerceIn(1, 365) ?: 7
     val previewReminderDate = FriendLoanSmsFormatter.computeReminderDate(loanDate, reminderDays)
     val previewAmountMinor = MoneyFormatter.parseToMinorUnits(amountInput) ?: existing?.amountMinorUnits ?: 0L
-    val defaultPreviewMessage = FriendLoanSmsFormatter.buildDefaultMessage(
-        loanType = loanType,
-        friendName = friendName,
-        remainingMinorUnits = previewAmountMinor,
-        loanDateIso = loanDate,
-        reminderDateIso = previewReminderDate,
-        currency = currency,
-        dateFormat = dateFormat
-    )
+    val defaultPreviewMessage = remember(
+        matchedActiveLoan,
+        loanType,
+        friendName,
+        previewAmountMinor,
+        loanDate,
+        previewReminderDate,
+        currency,
+        dateFormat,
+        recordOnly,
+        notes
+    ) {
+        if (matchedActiveLoan != null && previewAmountMinor > 0L) {
+            val prevTotal = matchedActiveLoan.amountMinorUnits
+            val nowIso = DateTimeUtils.nowUtcIso()
+            val previewEntry = com.moneymanager.app.core.model.FriendLoanEntry(
+                entryId = "preview",
+                amountMinorUnits = previewAmountMinor,
+                accountId = if (recordOnly) "" else accountId,
+                entryDate = loanDate,
+                note = notes.trim().takeIf { it.isNotEmpty() },
+                excludedFromBank = recordOnly,
+                createdAt = nowIso
+            )
+            val previewLoan = matchedActiveLoan.copy(
+                friendName = friendName.trim().ifBlank { matchedActiveLoan.friendName },
+                amountMinorUnits = prevTotal + previewAmountMinor,
+                reminderDate = previewReminderDate,
+                entries = FriendLoanSmsFormatter.effectiveEntries(matchedActiveLoan) + previewEntry
+            )
+            FriendLoanSmsFormatter.buildAdditionUpdateMessage(
+                loan = previewLoan,
+                previousTotalMinorUnits = prevTotal,
+                addedAmountMinorUnits = previewAmountMinor,
+                addedDateIso = loanDate,
+                addedNote = notes.trim().takeIf { it.isNotEmpty() },
+                currency = currency,
+                dateFormat = dateFormat
+            )
+        } else {
+            FriendLoanSmsFormatter.buildDefaultMessage(
+                loanType = loanType,
+                friendName = friendName,
+                remainingMinorUnits = previewAmountMinor,
+                loanDateIso = loanDate,
+                reminderDateIso = previewReminderDate,
+                currency = currency,
+                dateFormat = dateFormat,
+                isPaidDirectlyForBorrower = recordOnly,
+                reasonNote = notes.trim().takeIf { it.isNotEmpty() }
+            )
+        }
+    }
     val hasPhone = phoneNumber.isNotBlank()
-    val selectedAcc = activeAccounts.find { it.accountId == accountId }
-    val borrowedRecordOnly = loanType == FriendLoanType.BORROWED && recordBorrowOnly
+    val effectiveAccountId = if (recordOnly) "" else accountId
+    val selectedAcc = if (recordOnly) null else activeAccounts.find { it.accountId == accountId }
     val lentAvailMinor: Long? = if (
         loanType == FriendLoanType.LENT &&
+        !recordOnly &&
         selectedAcc != null &&
         selectedAcc.accountType != com.moneymanager.app.core.model.AccountType.CREDIT_CARD
     ) {
-        val creditBack = if (existing != null && existing.loanType == FriendLoanType.LENT && existing.accountId == selectedAcc.accountId) {
+        val creditBack = if (existing != null && existing.loanType == FriendLoanType.LENT && !existing.isPaidDirectlyForBorrower && existing.accountId == selectedAcc.accountId) {
             existing.amountMinorUnits
         } else 0L
         selectedAcc.currentBalanceMinorUnits + creditBack
@@ -173,8 +234,8 @@ fun AddEditFriendLoanDialog(
     val parsedLoanMinor = MoneyFormatter.parseToMinorUnits(amountInput) ?: 0L
     val exceedsLentBalance = lentAvailMinor != null && parsedLoanMinor > lentAvailMinor
     val canSave = friendName.isNotBlank() &&
-        amountInput.isNotBlank() &&
-        (accountId.isNotBlank() || borrowedRecordOnly) &&
+        parsedLoanMinor > 0L &&
+        (effectiveAccountId.isNotBlank() || recordOnly) &&
         !exceedsLentBalance
 
     val headerGradient = if (loanType == FriendLoanType.LENT) {
@@ -201,7 +262,7 @@ fun AddEditFriendLoanDialog(
                                 phoneNumber = phoneNumber,
                                 isFromContacts = isFromContacts,
                                 amountInput = amountInput,
-                                accountId = accountId,
+                                accountId = effectiveAccountId,
                                 loanDate = loanDate,
                                 dueDate = dueDate,
                                 notes = notes,
@@ -211,7 +272,7 @@ fun AddEditFriendLoanDialog(
                                 customSmsMessage = customSms,
                                 sendSmsNow = false,
                                 setPhoneNotification = setPhoneNotification,
-                                isPaidDirectlyForBorrower = borrowedRecordOnly
+                                isPaidDirectlyForBorrower = recordOnly
                             )
                         )
                     }
@@ -223,7 +284,13 @@ fun AddEditFriendLoanDialog(
                     containerColor = if (loanType == FriendLoanType.LENT) AppColors.Expense else AppColors.Income
                 )
             ) {
-                Text(if (sendSmsNow && hasPhone) "Save & Send SMS" else "Save", style = MaterialTheme.typography.labelMedium)
+                val saveLabel = when {
+                    matchedActiveLoan != null && sendSmsNow && hasPhone -> "Add & Send SMS"
+                    matchedActiveLoan != null -> "Add to Existing"
+                    sendSmsNow && hasPhone -> "Save & Send SMS"
+                    else -> "Save"
+                }
+                Text(saveLabel, style = MaterialTheme.typography.labelMedium)
             }
         },
         dismissButton = {
@@ -305,11 +372,43 @@ fun AddEditFriendLoanDialog(
                     phoneNumber = it
                     isFromContacts = false
                 },
-                label = { Text("Phone Number (optional · needed for SMS)") },
+                label = { Text("Phone Number (optional · needed for SMS & auto-merge)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
+
+            if (matchedActiveLoan != null) {
+                val existingRem = FriendLoanSmsFormatter.remainingAmountMinorUnits(matchedActiveLoan)
+                val addPreview = parsedLoanMinor.coerceAtLeast(0L)
+                Surface(
+                    color = AppColors.Teal.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, AppColors.Teal.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            "Existing active record matched: ${matchedActiveLoan.friendName}",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = AppColors.Teal
+                        )
+                        Text(
+                            if (addPreview > 0L) {
+                                "Previous pending: ${MoneyFormatter.format(existingRem, currency, maskBalance = false)} + New: ${MoneyFormatter.format(addPreview, currency, maskBalance = false)} = ${MoneyFormatter.format(existingRem + addPreview, currency, maskBalance = false)}. Full history will be kept."
+                            } else {
+                                "Previous pending: ${MoneyFormatter.format(existingRem, currency, maskBalance = false)}. New amount will automatically add to this record with full history."
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
 
             val lentAvailLabel = if (lentAvailMinor != null && selectedAcc != null) {
                 MoneyFormatter.format(lentAvailMinor.coerceAtLeast(0L), currency, maskBalance = false)
@@ -346,64 +445,92 @@ fun AddEditFriendLoanDialog(
                 onClick = { showDueDatePicker = true }
             )
 
-            if (loanType == FriendLoanType.BORROWED) {
-                Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text("Record only (do not add to bank now)", style = MaterialTheme.typography.labelLarge)
-                            Text("Use when friend paid bill for you. Amount will not be added to any bank now. When you repay later, select bank and it will be deducted.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(checked = recordBorrowOnly, onCheckedChange = { recordBorrowOnly = it }, colors = highVisibilitySwitchColors(AppColors.Teal))
+            // Exclude from bank/cash checkbox (for BOTH Borrow and Lent)
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, if (recordOnly) AppColors.Teal.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable {
+                        val next = !recordOnly
+                        recordOnly = next
+                        accountId = if (next) "" else activeAccounts.firstOrNull()?.accountId.orEmpty()
+                    }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = recordOnly,
+                        onCheckedChange = { checked ->
+                            recordOnly = checked
+                            accountId = if (checked) "" else activeAccounts.firstOrNull()?.accountId.orEmpty()
+                        },
+                        colors = CheckboxDefaults.colors(checkedColor = AppColors.Teal)
+                    )
+                    Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
+                        Text(
+                            if (loanType == FriendLoanType.BORROWED) {
+                                "Do not add to bank / cash"
+                            } else {
+                                "Do not deduct from bank / cash"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            if (loanType == FriendLoanType.BORROWED) {
+                                "Record only (e.g. friend paid directly). No bank or cash balance is increased."
+                            } else {
+                                "People-to-people / external lent. No bank or cash balance is deducted."
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
 
-            // Active Bank / Cash account selector
-            Text(if (borrowedRecordOnly) "Bank / Cash Account (for later repay, optional now)" else "Bank / Cash Account", style = MaterialTheme.typography.labelMedium)
-            if (activeAccounts.isEmpty() && !borrowedRecordOnly) {
+            // Active Bank / Cash account selector — completely HIDDEN when checkbox is enabled
+            if (!recordOnly) {
                 Text(
-                    "Please add an active bank or cash account first.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AppColors.Expense
+                    if (loanType == FriendLoanType.LENT) "Paid From Bank / Cash Account" else "Received Into Bank / Cash Account",
+                    style = MaterialTheme.typography.labelMedium
                 )
-            } else {
-                if (borrowedRecordOnly) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.padding(bottom = 6.dp)) {
+                if (activeAccounts.isEmpty()) {
+                    Text(
+                        "Please add an active bank or cash account first.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppColors.Expense
+                    )
+                } else {
+                    DynamicWrapExpandableChips(
+                        items = activeAccounts,
+                        initialVisibleCount = activeAccounts.size,
+                        horizontalSpacing = 7.dp,
+                        verticalSpacing = 7.dp,
+                        accentColor = AppColors.Teal
+                    ) { acc ->
                         ColorfulBorderOptionChip(
-                            label = "No bank now (record only)",
-                            selected = accountId.isBlank(),
-                            accent = AppColors.Warning,
-                            onClick = { accountId = "" }
+                            label = acc.accountName,
+                            selected = acc.accountId == accountId,
+                            accent = Color(acc.accountColor),
+                            onClick = { accountId = acc.accountId },
+                            leadingContent = {
+                                BankLogoBadge(
+                                    bankCode = acc.bankCode,
+                                    accountName = acc.accountName,
+                                    accountType = acc.accountType,
+                                    fallbackColor = acc.accountColor,
+                                    cashIconKey = acc.accountIcon,
+                                    size = 18.dp
+                                )
+                            }
                         )
                     }
-                }
-                DynamicWrapExpandableChips(
-                    items = activeAccounts,
-                    initialVisibleCount = activeAccounts.size,
-                    horizontalSpacing = 7.dp,
-                    verticalSpacing = 7.dp,
-                    accentColor = AppColors.Teal
-                ) { acc ->
-                    ColorfulBorderOptionChip(
-                        label = acc.accountName,
-                        selected = acc.accountId == accountId,
-                        accent = Color(acc.accountColor),
-                        onClick = { accountId = acc.accountId },
-                        leadingContent = {
-                            BankLogoBadge(
-                                bankCode = acc.bankCode,
-                                accountName = acc.accountName,
-                                accountType = acc.accountType,
-                                fallbackColor = acc.accountColor,
-                                cashIconKey = acc.accountIcon,
-                                size = 18.dp
-                            )
-                        }
-                    )
                 }
             }
 
@@ -740,7 +867,7 @@ fun AddEditFriendLoanDialog(
                                 phoneNumber = phoneNumber,
                                 isFromContacts = isFromContacts,
                                 amountInput = amountInput,
-                                accountId = accountId,
+                                accountId = effectiveAccountId,
                                 loanDate = loanDate,
                                 dueDate = dueDate,
                                 notes = notes,
@@ -750,7 +877,7 @@ fun AddEditFriendLoanDialog(
                                 customSmsMessage = previewMsg,
                                 sendSmsNow = true,
                                 setPhoneNotification = setPhoneNotification,
-                                isPaidDirectlyForBorrower = borrowedRecordOnly
+                                isPaidDirectlyForBorrower = recordOnly
                             )
                         )
                     },
@@ -897,14 +1024,14 @@ fun buildHighlightedSmsAnnotated(message: String, accentColor: Color = AppColors
     buildAnnotatedString {
         append(message)
         val headerRegex = Regex(
-            "^(PAYMENT REMINDER \\(LENT\\)|REPAYMENT NOTE \\(BORROWED\\)|ACCOUNT SETTLED \\(LENT\\)|ACCOUNT SETTLED \\(BORROWED\\)|PARTIAL PAYMENT RECEIVED|PARTIAL REPAYMENT SENT)",
+            "^(PAYMENT REMINDER \\(LENT\\)|REPAYMENT NOTE \\(BORROWED\\)|ADDITIONAL AMOUNT LENT|ADDITIONAL AMOUNT BORROWED|ACCOUNT SETTLED \\(LENT\\)|ACCOUNT SETTLED \\(BORROWED\\)|PARTIAL PAYMENT RECEIVED|PARTIAL REPAYMENT SENT)",
             RegexOption.MULTILINE
         )
         headerRegex.findAll(message).forEach { m ->
             addStyle(SpanStyle(fontWeight = FontWeight.ExtraBold, color = accentColor), m.range.first, m.range.last + 1)
         }
         val keyRegex = Regex(
-            "(Total Lent:|Total Borrowed:|Total Received:|Total Repaid:|Total Amount:|Already Paid:|Already Repaid:|Pending Balance:|Pending to Repay:|Remaining Pending:|Due Date:|Payments recorded:|\\bSETTLED\\b|\\bLENT\\b|\\bBORROWED\\b|\\bPENDING\\b|\\bPAID\\b)"
+            "(Previous Amount:|Added Again:|New Total Lent:|New Total Borrowed:|Total Lent:|Total Borrowed:|Total Received:|Total Repaid:|Total Amount:|Already Paid:|Already Repaid:|Already Received:|Previous Balance:|Deducted Now:|Pending Balance:|Pending to Repay:|Remaining Pending:|Due Date:|Reason:|Full History:|Payments recorded:|\\bSETTLED\\b|\\bLENT\\b|\\bBORROWED\\b|\\bPENDING\\b|\\bPAID\\b)"
         )
         keyRegex.findAll(message).forEach { m ->
             addStyle(SpanStyle(fontWeight = FontWeight.Bold), m.range.first, m.range.last + 1)
@@ -1073,7 +1200,7 @@ fun FriendLoanPaymentDialog(
                     color = AppColors.Expense
                 )
             }
-            if (exceedsPayBalance && payAvailMinor != null && payAcc != null) {
+            if (exceedsPayBalance && payAcc != null) {
                 Text(
                     "Insufficient balance in ${payAcc.accountName}! Available: ${MoneyFormatter.format(payAvailMinor.coerceAtLeast(0L), currency, maskBalance = false)}",
                     style = MaterialTheme.typography.labelSmall,

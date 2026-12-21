@@ -5,6 +5,7 @@ import android.content.Intent
 import android.provider.ContactsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sms
@@ -85,6 +87,7 @@ import com.moneymanager.app.core.designsystem.tabular
 import com.moneymanager.app.core.device.AndroidSmsSender
 import com.moneymanager.app.core.device.ContactEntry
 import com.moneymanager.app.core.device.ContactsReader
+import com.moneymanager.app.core.domain.FriendLoanLedgerKind
 import com.moneymanager.app.core.domain.FriendLoanSmsFormatter
 import com.moneymanager.app.core.model.Account
 import com.moneymanager.app.core.model.CurrencyCode
@@ -120,6 +123,10 @@ fun FriendsScreen(
 
     var showEditor by remember { mutableStateOf(false) }
     var editingLoan by remember { mutableStateOf<FriendLoan?>(null) }
+    var prefillType by remember { mutableStateOf<FriendLoanType?>(null) }
+    var prefillName by remember { mutableStateOf("") }
+    var prefillPhone by remember { mutableStateOf("") }
+    var prefillFromContacts by remember { mutableStateOf(false) }
     var paymentTarget by remember { mutableStateOf<FriendLoan?>(null) }
     var deleteTarget by remember { mutableStateOf<FriendLoan?>(null) }
     var showContactSearch by remember { mutableStateOf(false) }
@@ -189,6 +196,10 @@ fun FriendsScreen(
             FloatingActionButton(
                 onClick = {
                     editingLoan = null
+                    prefillType = null
+                    prefillName = ""
+                    prefillPhone = ""
+                    prefillFromContacts = false
                     showEditor = true
                 },
                 shape = androidx.compose.foundation.shape.CircleShape,
@@ -380,6 +391,10 @@ fun FriendsScreen(
                             actionLabel = "Add Lend / Borrow",
                             onAction = {
                                 editingLoan = null
+                                prefillType = null
+                                prefillName = ""
+                                prefillPhone = ""
+                                prefillFromContacts = false
                                 showEditor = true
                             }
                         )
@@ -390,11 +405,20 @@ fun FriendsScreen(
                     FriendLoanCard(
                         loan = loan,
                         account = state.accountsById[loan.accountId],
+                        accountsById = state.accountsById,
                         currency = currency,
                         dateFormat = dateFormat,
                         isMasked = loan.isAmountHidden,
                         isSendingSms = state.sendingLoanId == loan.loanId,
                         onToggleMask = { onToggleLoanVisibility(loan.loanId) },
+                        onAddMore = {
+                            editingLoan = null
+                            prefillType = loan.loanType
+                            prefillName = loan.friendName
+                            prefillPhone = loan.phoneNumber
+                            prefillFromContacts = loan.isFromContacts
+                            showEditor = true
+                        },
                         onSendSms = {
                             if (FriendLoanSmsFormatter.isValidPhoneNumber(loan.phoneNumber)) {
                                 smsConfirmMessage = FriendLoanSmsFormatter.resolveSmsMessage(loan, currency, dateFormat)
@@ -406,6 +430,10 @@ fun FriendsScreen(
                         onRepay = { paymentTarget = loan },
                         onEdit = {
                             editingLoan = loan
+                            prefillType = null
+                            prefillName = ""
+                            prefillPhone = ""
+                            prefillFromContacts = false
                             showEditor = true
                         },
                         onDelete = { deleteTarget = loan }
@@ -449,7 +477,12 @@ fun FriendsScreen(
             onSave = { input ->
                 showEditor = false
                 onSaveLoan(input)
-            }
+            },
+            existingLoans = state.loans,
+            prefillLoanType = prefillType,
+            prefillFriendName = prefillName,
+            prefillPhoneNumber = prefillPhone,
+            prefillIsFromContacts = prefillFromContacts
         )
     }
 
@@ -659,11 +692,13 @@ fun FriendsScreen(
 private fun FriendLoanCard(
     loan: FriendLoan,
     account: Account?,
+    accountsById: Map<String, Account>,
     currency: CurrencyCode,
     dateFormat: DateFormatPreference,
     isMasked: Boolean,
     isSendingSms: Boolean,
     onToggleMask: () -> Unit = {},
+    onAddMore: () -> Unit = {},
     onSendSms: () -> Unit,
     onRepay: () -> Unit,
     onEdit: () -> Unit,
@@ -674,6 +709,13 @@ private fun FriendLoanCard(
     val remaining = FriendLoanSmsFormatter.remainingAmountMinorUnits(loan)
     val typeColor = if (loan.loanType == FriendLoanType.LENT) AppColors.Expense else AppColors.Income
     val daysLeft = FriendLoanSmsFormatter.daysUntilReminder(loan.reminderDate)
+    val ledgerEvents = remember(loan) { FriendLoanSmsFormatter.buildLedgerEvents(loan) }
+    val entriesCount = remember(loan) { FriendLoanSmsFormatter.effectiveEntries(loan).size }
+    val hasMixedBankState = remember(loan) {
+        val entries = FriendLoanSmsFormatter.effectiveEntries(loan)
+        entries.any { it.excludedFromBank } && entries.any { !it.excludedFromBank }
+    }
+    var showFullHistory by remember(loan.loanId) { mutableStateOf(false) }
 
     PremiumCard(contentPadding = PaddingValues(14.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -738,10 +780,10 @@ private fun FriendLoanCard(
                             )
                         }
                         Text(
-                            text = if (loan.isPaidDirectlyForBorrower) {
-                                "Repayment from ${account?.accountName ?: "Account"} · ${DateTimeUtils.formatDate(loan.loanDate, dateFormat)}"
-                            } else {
-                                "${account?.accountName ?: "Account"} · ${DateTimeUtils.formatDate(loan.loanDate, dateFormat)}"
+                            text = when {
+                                loan.isPaidDirectlyForBorrower -> "No bank/cash affected · ${DateTimeUtils.formatDate(loan.loanDate, dateFormat)}"
+                                hasMixedBankState -> "Mixed bank & direct · ${DateTimeUtils.formatDate(loan.loanDate, dateFormat)}"
+                                else -> "${account?.accountName ?: "Direct"} · ${DateTimeUtils.formatDate(loan.loanDate, dateFormat)}"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -749,7 +791,11 @@ private fun FriendLoanCard(
                     }
                     if (loan.isPaidDirectlyForBorrower) {
                         Text(
-                            "Paid directly at shop · no money added to account",
+                            if (loan.loanType == FriendLoanType.BORROWED) {
+                                "Not added to bank / cash (direct record)"
+                            } else {
+                                "Not deducted from bank / cash (people to people)"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = AppColors.Teal
                         )
@@ -783,6 +829,127 @@ private fun FriendLoanCard(
 
             if (!loan.notes.isNullOrBlank()) {
                 Text(loan.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
+            // Always-visible History summary bar with Eye icon to inspect every single event
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showFullHistory = !showFullHistory }
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                Icons.Rounded.History,
+                                contentDescription = null,
+                                tint = AppColors.Teal,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "History · $entriesCount added · ${loan.payments.size} paid",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        IconButton(
+                            onClick = { showFullHistory = !showFullHistory },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (showFullHistory) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = if (showFullHistory) "Hide full history" else "Show full history",
+                                tint = AppColors.Teal,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(visible = showFullHistory) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ledgerEvents.forEach { ev ->
+                                val isAdded = ev.kind == FriendLoanLedgerKind.ADDED
+                                val evColor = if (isAdded) typeColor else AppColors.Income
+                                val evSign = if (isAdded) "+" else "-"
+                                val evTitle = when {
+                                    isAdded && loan.loanType == FriendLoanType.LENT -> "Lent added"
+                                    isAdded && loan.loanType == FriendLoanType.BORROWED -> "Borrowed added"
+                                    loan.loanType == FriendLoanType.LENT -> "Received (deducted)"
+                                    else -> "Repaid (deducted)"
+                                }
+                                val accLabel = when {
+                                    ev.excludedFromBank && loan.loanType == FriendLoanType.BORROWED -> "Not added to bank"
+                                    ev.excludedFromBank && loan.loanType == FriendLoanType.LENT -> "Not deducted from bank"
+                                    else -> accountsById[ev.accountId]?.accountName ?: "Direct"
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                            Text(
+                                                text = "$evTitle · ${DateTimeUtils.formatDate(ev.dateIso, dateFormat)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            if (!ev.note.isNullOrBlank()) {
+                                                Text(
+                                                    text = ev.note,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Text(
+                                                text = accLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = AppColors.Teal
+                                            )
+                                        }
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Text(
+                                                text = "$evSign${MoneyFormatter.format(ev.amountMinorUnits, currency, maskBalance = isMasked)}",
+                                                style = MaterialTheme.typography.labelMedium.tabular(),
+                                                fontWeight = FontWeight.Bold,
+                                                color = evColor
+                                            )
+                                            Text(
+                                                text = "Bal: ${MoneyFormatter.format(ev.runningBalanceMinorUnits, currency, maskBalance = isMasked)}",
+                                                style = MaterialTheme.typography.labelSmall.tabular(),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // Reminder & SMS Status Pills
@@ -860,6 +1027,16 @@ private fun FriendLoanCard(
                             if (loan.loanType == FriendLoanType.LENT) "Receive" else "Repay",
                             style = MaterialTheme.typography.labelSmall,
                             maxLines = 1
+                        )
+                    }
+                }
+                if (status != FriendLoanStatus.SETTLED) {
+                    IconButton(onClick = onAddMore, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            Icons.Rounded.Add,
+                            contentDescription = "Add more to ${loan.friendName}",
+                            tint = typeColor,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }

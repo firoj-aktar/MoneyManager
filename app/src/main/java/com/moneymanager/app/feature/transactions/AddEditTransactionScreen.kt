@@ -255,7 +255,7 @@ fun AddEditTransactionScreen(
     val isEditing = form.existingId != null || form.existingLoanId != null
     val selectedAcc = activeAccounts.find { it.accountId == form.accountId }
     val selectedDestinationAcc = activeAccounts.find { it.accountId == form.destinationAccountId }
-    val isOutgoingMode = (isLoanMode && activeLoanMode == FriendLoanType.LENT) ||
+    val isOutgoingMode = (isLoanMode && activeLoanMode == FriendLoanType.LENT && !form.isPaidDirectlyForMe) ||
         (!isLoanMode && (form.type == TransactionType.EXPENSE || form.type == TransactionType.TRANSFER))
     val availableMinorForOutgoing: Long? = if (
         isOutgoingMode && selectedAcc != null && selectedAcc.accountType != AccountType.CREDIT_CARD
@@ -366,7 +366,7 @@ fun AddEditTransactionScreen(
                 }
             }
 
-            if (isLoanMode && activeLoanMode == FriendLoanType.BORROWED) {
+            if (isLoanMode) {
                 PremiumCard(contentPadding = PaddingValues(12.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(
@@ -383,9 +383,20 @@ fun AddEditTransactionScreen(
                                 onCheckedChange = ::setDirectBorrowPaid
                             )
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Paid directly for me", style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    "They paid a shop on my behalf. This records the debt without adding money to this account.",
+                                    if (activeLoanMode == FriendLoanType.BORROWED) {
+                                        "Do not add to bank / cash"
+                                    } else {
+                                        "Do not deduct from bank / cash"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    if (activeLoanMode == FriendLoanType.BORROWED) {
+                                        "Record only (e.g. they paid directly for you). No bank or cash balance is added."
+                                    } else {
+                                        "People-to-people / external lent. No bank or cash balance is deducted."
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -689,8 +700,8 @@ fun AddEditTransactionScreen(
                 )
             }
 
-            // Account selector (responsive phone-width grid, 2 initial rows + Show More)
-            if (activeAccounts.isNotEmpty()) {
+            // Account selector — completely hidden when loan "Do not add/deduct from bank/cash" is checked
+            if (activeAccounts.isNotEmpty() && !(isLoanMode && form.isPaidDirectlyForMe)) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -699,7 +710,6 @@ fun AddEditTransactionScreen(
                         Text(
                             text = when {
                                 isLoanMode && activeLoanMode == FriendLoanType.LENT -> "Paid From Account"
-                                isLoanMode && activeLoanMode == FriendLoanType.BORROWED && form.isPaidDirectlyForMe -> "Repayment Account (not credited)"
                                 isLoanMode && activeLoanMode == FriendLoanType.BORROWED -> "Received Into Account"
                                 form.type == TransactionType.TRANSFER -> "From Account"
                                 else -> "Account"
@@ -1488,5 +1498,22 @@ private fun AddOptionButton(
         )
         Spacer(Modifier.width(4.dp))
         Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+    }
+}
+
+@Composable
+private fun BalanceStatusIndicator(message: String, isInsufficient: Boolean) {
+    Surface(
+        color = if (isInsufficient) AppColors.Expense.copy(alpha = 0.16f)
+        else AppColors.Income.copy(alpha = 0.14f),
+        shape = RoundedCornerShape(8.dp)
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = if (isInsufficient) AppColors.Expense else AppColors.Income,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+        )
     }
 }

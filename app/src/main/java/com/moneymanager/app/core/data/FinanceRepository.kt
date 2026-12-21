@@ -23,6 +23,7 @@ import com.moneymanager.app.core.model.CashDenominationBreakdown
 import com.moneymanager.app.core.model.DefaultCatalog
 import com.moneymanager.app.core.model.FinanceSnapshot
 import com.moneymanager.app.core.model.FriendLoan
+import com.moneymanager.app.core.model.FriendLoanEntry
 import com.moneymanager.app.core.model.FriendLoanPayment
 import com.moneymanager.app.core.model.FriendLoanType
 import com.moneymanager.app.core.model.GoalContribution
@@ -2820,14 +2821,16 @@ class FinanceRepository @Inject constructor(
             }
             val effectiveAutoSms = autoSmsEnabled && normalizedPhone.isNotEmpty()
             val effectiveSendNow = sendSmsNow && normalizedPhone.isNotEmpty()
-            val recordOnlyBorrow = loanType == FriendLoanType.BORROWED && isPaidDirectlyForBorrower
-            val account = if (recordOnlyBorrow && accountId.isBlank()) {
+            val recordOnly = isPaidDirectlyForBorrower
+            val account = if (recordOnly && accountId.isBlank()) {
                 null
+            } else if (recordOnly) {
+                storageRepository.getAccounts().find { it.accountId == accountId && it.isActive }
             } else {
                 storageRepository.getAccounts().find { it.accountId == accountId && it.isActive }
                     ?: error("Select an active bank or cash account.")
             }
-            if (loanType == FriendLoanType.LENT) {
+            if (loanType == FriendLoanType.LENT && !recordOnly) {
                 assertSufficientBalanceLocked(account ?: error("Select an active bank or cash account."), amountMinorUnits, actionLabel = "this lent entry")
             }
             require(DateTimeUtils.parseLocalDate(loanDate) != null) { "Select a valid date." }
@@ -2835,44 +2838,122 @@ class FinanceRepository @Inject constructor(
             if (cleanDueDate != null) {
                 require(DateTimeUtils.parseLocalDate(cleanDueDate) != null) { "Select a valid due date." }
             }
+            val cleanNote = notes?.trim()?.takeIf { it.isNotEmpty() }
             val clampedDays = reminderAfterDays.coerceIn(1, 365)
             val reminderDate = FriendLoanSmsFormatter.computeReminderDate(loanDate, clampedDays)
             val cleanTimes = normalizeSmsTimes(autoSmsTimes)
             val now = DateTimeUtils.nowUtcIso()
             val settings = storageRepository.getSettings()
-            val loanId = "loan_${UUID.randomUUID()}"
-
-            var loan = FriendLoan(
-                loanId = loanId,
+            val existingLoans = storageRepository.getFriendLoans()
+            val matchedExisting = FriendLoanSmsFormatter.findMatchingActiveLoan(
+                loans = existingLoans,
                 loanType = loanType,
-                friendName = cleanName,
-                phoneNumber = normalizedPhone,
-                isFromContacts = isFromContacts,
-                amountMinorUnits = amountMinorUnits,
-                accountId = account?.accountId.orEmpty(),
-                loanDate = loanDate,
-                dueDate = cleanDueDate,
-                notes = notes?.trim()?.takeIf { it.isNotEmpty() },
-                autoSmsEnabled = effectiveAutoSms,
-                reminderAfterDays = clampedDays,
-                reminderDate = if (effectiveAutoSms) reminderDate else null,
-                autoSmsTimes = cleanTimes,
-                customSmsMessage = customSmsMessage?.trim()?.takeIf { it.isNotEmpty() },
-                isPaidDirectlyForBorrower = loanType == FriendLoanType.BORROWED && isPaidDirectlyForBorrower,
-                smsStatus = if (effectiveAutoSms) SmsDeliveryStatus.SCHEDULED else SmsDeliveryStatus.NOT_SENT,
-                isAmountHidden = settings.hideFriendsByDefault,
-                createdAt = now,
-                updatedAt = now
+                rawPhoneNumber = normalizedPhone
             )
 
-            if (effectiveSendNow) {
-                val msg = FriendLoanSmsFormatter.resolveSmsMessage(loan, settings.currency, settings.dateFormat)
-                loan = applySmsDispatchResult(loan, smsSender.sendSms(normalizedPhone, msg), isAuto = false)
+            val newEntry = FriendLoanEntry(
+                entryId = "lent_${UUID.randomUUID()}",
+                amountMinorUnits = amountMinorUnits,
+                accountId = if (recordOnly) "" else account?.accountId.orEmpty(),
+                entryDate = loanDate,
+                note = cleanNote,
+                excludedFromBank = recordOnly,
+                createdAt = now
+            )
+
+            var loan: FriendLoan
+            val updatedList: List<FriendLoan>
+            var forceRearmSchedule = false
+
+            if (matchedExisting != null) {
+                val prevTotal = matchedExisting.amountMinorUnits
+                val baseEntries = FriendLoanSmsFormatter.effectiveEntries(matchedExisting)
+                val mergedEntries = baseEntries + newEntry
+                val mergedTotal = mergedEntries.fold(0L) { acc, e ->
+                    FinancialCalculator.safeAdd(acc, e.amountMinorUnits)
+                }
+                val mergedAllExcluded = mergedEntries.all { it.excludedFromBank }
+                val mergedAccountId = if (!recordOnly && account != null) {
+                    account.accountId
+                } else {
+                    matchedExisting.accountId
+                }
+                val enableAuto = (effectiveAutoSms || matchedExisting.autoSmsEnabled) && normalizedPhone.isNotEmpty()
+                val nextReminderDate = if (effectiveAutoSms) reminderDate else (matchedExisting.reminderDate ?: reminderDate)
+                val nextTimes = if (effectiveAutoSms) cleanTimes else matchedExisting.autoSmsTimes
+                forceRearmSchedule = enableAuto
+                val mergedNote = listOfNotNull(
+                    matchedExisting.notes?.takeIf { it.isNotBlank() },
+                    cleanNote
+                ).distinct().joinToString(" · ").takeIf { it.isNotBlank() }
+
+                loan = matchedExisting.copy(
+                    friendName = cleanName,
+                    phoneNumber = normalizedPhone,
+                    isFromContacts = isFromContacts || matchedExisting.isFromContacts,
+                    amountMinorUnits = mergedTotal,
+                    accountId = mergedAccountId,
+                    dueDate = cleanDueDate ?: matchedExisting.dueDate,
+                    notes = mergedNote,
+                    autoSmsEnabled = enableAuto,
+                    reminderAfterDays = if (effectiveAutoSms) clampedDays else matchedExisting.reminderAfterDays,
+                    reminderDate = if (enableAuto) nextReminderDate else null,
+                    autoSmsTimes = nextTimes,
+                    sentSlotKeys = if (forceRearmSchedule) emptyList() else matchedExisting.sentSlotKeys,
+                    customSmsMessage = customSmsMessage?.trim()?.takeIf { it.isNotEmpty() } ?: matchedExisting.customSmsMessage,
+                    isPaidDirectlyForBorrower = mergedAllExcluded,
+                    smsStatus = if (enableAuto) SmsDeliveryStatus.SCHEDULED else matchedExisting.smsStatus,
+                    entries = mergedEntries,
+                    updatedAt = now
+                )
+                if (effectiveSendNow) {
+                    val msg = customSmsMessage?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: FriendLoanSmsFormatter.buildAdditionUpdateMessage(
+                            loan = loan,
+                            previousTotalMinorUnits = prevTotal,
+                            addedAmountMinorUnits = amountMinorUnits,
+                            addedDateIso = loanDate,
+                            addedNote = cleanNote,
+                            currency = settings.currency,
+                            dateFormat = settings.dateFormat
+                        )
+                    loan = applySmsDispatchResult(loan, smsSender.sendSms(normalizedPhone, msg), isAuto = false)
+                }
+                updatedList = existingLoans.map { if (it.loanId == matchedExisting.loanId) loan else it }
+            } else {
+                val loanId = "loan_${UUID.randomUUID()}"
+                loan = FriendLoan(
+                    loanId = loanId,
+                    loanType = loanType,
+                    friendName = cleanName,
+                    phoneNumber = normalizedPhone,
+                    isFromContacts = isFromContacts,
+                    amountMinorUnits = amountMinorUnits,
+                    accountId = if (recordOnly) "" else account?.accountId.orEmpty(),
+                    loanDate = loanDate,
+                    dueDate = cleanDueDate,
+                    notes = cleanNote,
+                    autoSmsEnabled = effectiveAutoSms,
+                    reminderAfterDays = clampedDays,
+                    reminderDate = if (effectiveAutoSms) reminderDate else null,
+                    autoSmsTimes = cleanTimes,
+                    customSmsMessage = customSmsMessage?.trim()?.takeIf { it.isNotEmpty() },
+                    isPaidDirectlyForBorrower = recordOnly,
+                    smsStatus = if (effectiveAutoSms) SmsDeliveryStatus.SCHEDULED else SmsDeliveryStatus.NOT_SENT,
+                    isAmountHidden = settings.hideFriendsByDefault,
+                    entries = listOf(newEntry),
+                    createdAt = now,
+                    updatedAt = now
+                )
+                if (effectiveSendNow) {
+                    val msg = FriendLoanSmsFormatter.resolveSmsMessage(loan, settings.currency, settings.dateFormat)
+                    loan = applySmsDispatchResult(loan, smsSender.sendSms(normalizedPhone, msg), isAuto = false)
+                }
+                updatedList = listOf(loan) + existingLoans
             }
 
-            val updatedList = listOf(loan) + storageRepository.getFriendLoans()
             storageRepository.saveFriendLoans(updatedList)
-            syncSmsScheduleEntryLocked(loan, settings)
+            syncSmsScheduleEntryLocked(loan, settings, forceRearm = forceRearmSchedule)
             persistRecomputedBalancesLocked()
             refreshSnapshotLocked()
             loan
@@ -2915,25 +2996,32 @@ class FinanceRepository @Inject constructor(
             val idx = existingList.indexOfFirst { it.loanId == loanId }
             require(idx >= 0) { "Record not found." }
             val old = existingList[idx]
-            val effectivePaidDirectly = loanType == FriendLoanType.BORROWED &&
-                (isPaidDirectlyForBorrower ?: old.isPaidDirectlyForBorrower)
-            val recordOnlyBorrow = loanType == FriendLoanType.BORROWED && effectivePaidDirectly
-            val targetAcc = if (recordOnlyBorrow && accountId.isBlank()) {
+            val effectivePaidDirectly = isPaidDirectlyForBorrower ?: old.isPaidDirectlyForBorrower
+            val targetAcc = if (effectivePaidDirectly && accountId.isBlank()) {
                 null
+            } else if (effectivePaidDirectly) {
+                storageRepository.getAccounts().find { it.accountId == accountId && it.isActive }
             } else {
                 storageRepository.getAccounts().find { it.accountId == accountId && it.isActive }
                     ?: error("Select an active bank or cash account.")
             }
-            if (loanType == FriendLoanType.LENT) {
+            if (loanType == FriendLoanType.LENT && !effectivePaidDirectly) {
                 val acc = targetAcc ?: error("Select an active bank or cash account.")
-                val creditBack = if (old.loanType == FriendLoanType.LENT && old.accountId == acc.accountId) {
-                    old.amountMinorUnits
+                val creditBack = if (old.loanType == FriendLoanType.LENT) {
+                    if (old.entries.isNotEmpty()) {
+                        old.entries
+                            .filter { !it.excludedFromBank && it.accountId == acc.accountId }
+                            .fold(0L) { sum, e -> FinancialCalculator.safeAdd(sum, e.amountMinorUnits) }
+                    } else if (!old.isPaidDirectlyForBorrower && old.accountId == acc.accountId) {
+                        old.amountMinorUnits
+                    } else 0L
                 } else 0L
                 assertSufficientBalanceLocked(acc, amountMinorUnits, creditBack, actionLabel = "this lent entry")
             }
             val clampedDays = reminderAfterDays.coerceIn(1, 365)
             val reminderDate = FriendLoanSmsFormatter.computeReminderDate(loanDate, clampedDays)
             val cleanTimes = normalizeSmsTimes(autoSmsTimes)
+            val cleanNote = notes?.trim()?.takeIf { it.isNotEmpty() }
             val now = DateTimeUtils.nowUtcIso()
             val paid = FriendLoanSmsFormatter.paidAmountMinorUnits(old)
             val settled = paid >= amountMinorUnits
@@ -2945,24 +3033,46 @@ class FinanceRepository @Inject constructor(
                     old.customSmsMessage != customSmsMessage?.trim()?.takeIf { it.isNotEmpty() } ||
                     !old.autoSmsEnabled
                 )
+            val updatedEntries = if (old.entries.size <= 1) {
+                val first = old.entries.firstOrNull()
+                listOf(
+                    FriendLoanEntry(
+                        entryId = first?.entryId ?: "lent_${UUID.randomUUID()}",
+                        amountMinorUnits = amountMinorUnits,
+                        accountId = if (effectivePaidDirectly) "" else targetAcc?.accountId.orEmpty(),
+                        entryDate = loanDate,
+                        note = cleanNote,
+                        excludedFromBank = effectivePaidDirectly,
+                        createdAt = first?.createdAt ?: old.createdAt
+                    )
+                )
+            } else {
+                old.entries
+            }
+            val finalAmount = if (old.entries.size <= 1) {
+                amountMinorUnits
+            } else {
+                old.entries.fold(0L) { sum, e -> FinancialCalculator.safeAdd(sum, e.amountMinorUnits) }
+            }
             val updated = old.copy(
                 loanType = loanType,
                 friendName = cleanName,
                 phoneNumber = normalizedPhone,
                 isFromContacts = isFromContacts,
-                amountMinorUnits = amountMinorUnits,
-                accountId = targetAcc?.accountId.orEmpty(),
+                amountMinorUnits = finalAmount,
+                accountId = if (effectivePaidDirectly) "" else targetAcc?.accountId.orEmpty(),
                 loanDate = loanDate,
                 dueDate = cleanDueDate,
-                notes = notes?.trim()?.takeIf { it.isNotEmpty() },
+                notes = cleanNote,
                 autoSmsEnabled = enableAuto,
                 reminderAfterDays = clampedDays,
                 reminderDate = if (enableAuto) reminderDate else null,
                 autoSmsTimes = cleanTimes,
                 sentSlotKeys = if (resetSchedule) emptyList() else old.sentSlotKeys,
                 customSmsMessage = customSmsMessage?.trim()?.takeIf { it.isNotEmpty() },
-                isPaidDirectlyForBorrower = effectivePaidDirectly,
+                isPaidDirectlyForBorrower = if (old.entries.size <= 1) effectivePaidDirectly else old.entries.all { it.excludedFromBank },
                 isSettled = settled,
+                entries = updatedEntries,
                 lastAutoSmsDate = if (resetSchedule) null else old.lastAutoSmsDate,
                 smsStatus = when {
                     resetSchedule -> SmsDeliveryStatus.SCHEDULED

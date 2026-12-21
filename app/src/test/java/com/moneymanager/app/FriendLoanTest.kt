@@ -402,4 +402,115 @@ class FriendLoanTest {
         assertTrue(settledMsg.contains("SETTLED"))
         assertTrue(settledMsg.contains(FriendLoanSmsFormatter.AUTO_FOOTER))
     }
+
+    @Test
+    fun `exclude from bank works for both lent and borrow and same phone merges with history and sms`() = runTest {
+        val sms = FakeSmsSender()
+        val (finRepo, _) = createEnv(sms)
+        finRepo.initializeSecurityState()
+        finRepo.registerAccount("Owner", "9876543288", "pass123".toCharArray()).getOrThrow()
+
+        val bank = finRepo.createAccount("SBI", AccountType.BANK, 500_000L, 0xFF004C8F, "account_balance").getOrThrow()
+
+        // 1. Borrow with blank accountId & excluded from bank -> succeeds, bank untouched
+        val directBorrow = finRepo.createFriendLoan(
+            loanType = FriendLoanType.BORROWED,
+            friendName = "Suman",
+            rawPhoneNumber = "9000011111",
+            isFromContacts = false,
+            amountMinorUnits = 25_000L,
+            accountId = "",
+            loanDate = "2026-12-19",
+            notes = "Direct bill",
+            autoSmsEnabled = false,
+            reminderAfterDays = 7,
+            customSmsMessage = null,
+            sendSmsNow = false,
+            isPaidDirectlyForBorrower = true
+        ).getOrThrow()
+        assertTrue(directBorrow.isPaidDirectlyForBorrower)
+        assertEquals("", directBorrow.accountId)
+        assertEquals(500_000L, finRepo.snapshot.value.accounts.first { it.accountId == bank.accountId }.currentBalanceMinorUnits)
+
+        // 2. Lent yesterday ₹100 from bank
+        val first = finRepo.createFriendLoan(
+            loanType = FriendLoanType.LENT,
+            friendName = "Rohan",
+            rawPhoneNumber = "9876543210",
+            isFromContacts = true,
+            amountMinorUnits = 10_000L,
+            accountId = bank.accountId,
+            loanDate = "2026-12-20",
+            notes = "Snacks",
+            autoSmsEnabled = false,
+            reminderAfterDays = 7,
+            customSmsMessage = null,
+            sendSmsNow = false,
+            isPaidDirectlyForBorrower = false
+        ).getOrThrow()
+        assertEquals(490_000L, finRepo.snapshot.value.accounts.first { it.accountId == bank.accountId }.currentBalanceMinorUnits)
+
+        // 3. Lent today ₹200 to SAME number (with +91 prefix) and excluded from bank (people-to-people)
+        val merged = finRepo.createFriendLoan(
+            loanType = FriendLoanType.LENT,
+            friendName = "Rohan",
+            rawPhoneNumber = "+91 98765-43210",
+            isFromContacts = true,
+            amountMinorUnits = 20_000L,
+            accountId = "",
+            loanDate = "2026-12-21",
+            notes = "Bus fare",
+            autoSmsEnabled = false,
+            reminderAfterDays = 7,
+            customSmsMessage = null,
+            sendSmsNow = true,
+            isPaidDirectlyForBorrower = true
+        ).getOrThrow()
+
+        assertEquals(first.loanId, merged.loanId)
+        assertEquals(30_000L, merged.amountMinorUnits)
+        assertEquals(2, merged.entries.size)
+        // Bank only deducted by ₹100 (the ₹200 excluded entry must NOT touch bank balance)
+        assertEquals(490_000L, finRepo.snapshot.value.accounts.first { it.accountId == bank.accountId }.currentBalanceMinorUnits)
+        // Total active loans should still be 2 (Suman + merged Rohan)
+        assertEquals(2, finRepo.snapshot.value.friendLoans.size)
+
+        val addMsg = sms.sentMessages.last().second
+        assertTrue(addMsg.contains("ADDITIONAL AMOUNT LENT"))
+        assertTrue(addMsg.contains("Previous Amount:"))
+        assertTrue(addMsg.contains("100.00"))
+        assertTrue(addMsg.contains("Added Again:"))
+        assertTrue(addMsg.contains("200.00"))
+        assertTrue(addMsg.contains("Bus fare"))
+        assertTrue(addMsg.contains("300.00"))
+
+        // 4. Partial repayment ₹50 -> remaining ₹250, running ledger balances: 100 -> 300 -> 250
+        val afterRepay = finRepo.addFriendLoanPayment(
+            loanId = merged.loanId,
+            amountMinorUnits = 5_000L,
+            accountId = bank.accountId,
+            paymentDate = "2026-12-22",
+            note = "UPI return"
+        ).getOrThrow()
+        assertEquals(25_000L, FriendLoanSmsFormatter.remainingAmountMinorUnits(afterRepay))
+        assertEquals(495_000L, finRepo.snapshot.value.accounts.first { it.accountId == bank.accountId }.currentBalanceMinorUnits)
+
+        val events = FriendLoanSmsFormatter.buildLedgerEvents(afterRepay)
+        assertEquals(3, events.size)
+        assertEquals(10_000L, events[0].runningBalanceMinorUnits)
+        assertEquals(30_000L, events[1].runningBalanceMinorUnits)
+        assertEquals(25_000L, events[2].runningBalanceMinorUnits)
+
+        val repayMsg = FriendLoanSmsFormatter.buildPartialPaymentMessage(
+            loan = afterRepay,
+            justPaidMinorUnits = 5_000L,
+            paymentDateIso = "2026-12-22",
+            paymentNote = "UPI return"
+        )
+        assertTrue(repayMsg.contains("Previous Balance:"))
+        assertTrue(repayMsg.contains("Deducted Now:"))
+        assertTrue(repayMsg.contains("UPI return"))
+        assertTrue(repayMsg.contains("250.00"))
+        assertTrue(repayMsg.contains("Full History:"))
+    }
 }

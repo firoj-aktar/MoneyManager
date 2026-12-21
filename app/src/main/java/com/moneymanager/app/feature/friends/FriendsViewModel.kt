@@ -281,9 +281,12 @@ class FriendsViewModel @Inject constructor(
                         " · Auto-SMS set for ${DateTimeUtils.formatDate(loan.reminderDate, uiState.value.settings.dateFormat)} (${loan.autoSmsTimes.size}x/day)"
                     else -> ""
                 }
-                postFeedback(
-                    (if (input.existingId == null) "${loan.loanType.shortLabel} entry saved" else "Entry updated") + smsNote
-                )
+                val feedbackPrefix = when {
+                    input.existingId != null -> "Entry updated"
+                    loan.entries.size > 1 -> "Added to existing ${loan.friendName} record (Total: ${MoneyFormatter.format(loan.amountMinorUnits, uiState.value.settings.currency, maskBalance = false)})"
+                    else -> "${loan.loanType.shortLabel} entry saved"
+                }
+                postFeedback(feedbackPrefix + smsNote)
             }.onFailure { err ->
                 postFeedback(err.message ?: "Could not save entry.")
             }
@@ -319,7 +322,8 @@ class FriendsViewModel @Inject constructor(
                             justPaidMinorUnits = amountMinor,
                             paymentDateIso = paymentDate,
                             currency = settings.currency,
-                            dateFormat = settings.dateFormat
+                            dateFormat = settings.dateFormat,
+                            paymentNote = note
                         )
                         localState.value = localState.value.copy(
                             postPaymentSmsPrompt = updated to suggestedSms

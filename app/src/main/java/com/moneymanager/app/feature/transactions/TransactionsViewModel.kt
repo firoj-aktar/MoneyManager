@@ -583,8 +583,6 @@ class TransactionsViewModel @Inject constructor(
         } else current.isAmountHidden
         _formState.value = current.copy(
             loanMode = loanType,
-            isPaidDirectlyForMe = loanType == FriendLoanType.BORROWED && current.isPaidDirectlyForMe,
-            sendLoanSmsNow = loanType == FriendLoanType.BORROWED && current.sendLoanSmsNow,
             categoryId = null,
             destinationAccountId = null,
             isAmountHidden = nextHidden,
@@ -593,10 +591,19 @@ class TransactionsViewModel @Inject constructor(
     }
 
     fun onFormDirectBorrowPaidChange(enabled: Boolean) {
-        _formState.value = _formState.value.copy(
+        val snap = financeRepository.snapshot.value
+        val current = _formState.value
+        val nextAccountId = if (enabled) {
+            null
+        } else {
+            current.accountId?.takeIf { it.isNotBlank() }
+                ?: snap.accounts.firstOrNull { it.isActive }?.accountId
+        }
+        _formState.value = current.copy(
             isPaidDirectlyForMe = enabled,
-            sendLoanSmsNow = enabled,
-            setReminder = if (enabled) true else _formState.value.setReminder,
+            accountId = nextAccountId,
+            sendLoanSmsNow = if (enabled) current.phoneNumber.isNotBlank() && current.sendLoanSmsNow else false,
+            setReminder = if (enabled) true else current.setReminder,
             errorMessage = null
         )
     }
@@ -946,13 +953,15 @@ class TransactionsViewModel @Inject constructor(
                 return
             }
         }
-        if (form.accountId.isNullOrBlank()) {
+        val loanMode = form.loanMode
+        val skipAccountForLoan = loanMode != null && form.isPaidDirectlyForMe
+        if (!skipAccountForLoan && form.accountId.isNullOrBlank()) {
             _formState.value = form.copy(errorMessage = "Please select or create an account first.")
             return
         }
 
-        val loanMode = form.loanMode
         if (loanMode != null) {
+            val effectiveLoanAccountId = if (form.isPaidDirectlyForMe) "" else form.accountId.orEmpty()
             val trimmedName = form.personName.trim()
             if (trimmedName.isEmpty()) {
                 _formState.value = form.copy(errorMessage = "Enter person name for ${loanMode.shortLabel}.")
@@ -972,7 +981,7 @@ class TransactionsViewModel @Inject constructor(
                         rawPhoneNumber = form.phoneNumber,
                         isFromContacts = form.isFromContacts,
                         amountMinorUnits = amountMinor,
-                        accountId = form.accountId,
+                        accountId = effectiveLoanAccountId,
                         loanDate = form.transactionDate,
                         notes = form.notes,
                         autoSmsEnabled = form.autoSmsEnabled && hasPhone,
@@ -990,7 +999,7 @@ class TransactionsViewModel @Inject constructor(
                         rawPhoneNumber = form.phoneNumber,
                         isFromContacts = form.isFromContacts,
                         amountMinorUnits = amountMinor,
-                        accountId = form.accountId,
+                        accountId = effectiveLoanAccountId,
                         loanDate = form.transactionDate,
                         notes = form.notes,
                         autoSmsEnabled = form.autoSmsEnabled && hasPhone,
@@ -1064,7 +1073,11 @@ class TransactionsViewModel @Inject constructor(
                         }
                         else -> ""
                     }
-                    _feedback.value = (if (form.existingLoanId == null) "${loanMode.shortLabel} saved & synced to History." else "${loanMode.shortLabel} updated.") + remSuffix + smsSuffix
+                    _feedback.value = when {
+                        form.existingLoanId != null -> "${loanMode.shortLabel} updated."
+                        savedLoan.entries.size > 1 -> "Added to existing ${savedLoan.friendName} record (Total: ${MoneyFormatter.format(savedLoan.amountMinorUnits, financeRepository.snapshot.value.settings.currency, maskBalance = false)})."
+                        else -> "${loanMode.shortLabel} saved & synced to History."
+                    } + remSuffix + smsSuffix
                     onSuccess()
                 }.onFailure { err ->
                     _formState.value = _formState.value.copy(
@@ -1076,6 +1089,10 @@ class TransactionsViewModel @Inject constructor(
             return
         }
 
+        val requiredAccountId = form.accountId?.takeIf { it.isNotBlank() } ?: run {
+            _formState.value = form.copy(errorMessage = "Please select or create an account first.")
+            return
+        }
         _formState.value = form.copy(isSubmitting = true, errorMessage = null)
         viewModelScope.launch {
             val tags = form.tagsInput.split(",").map { it.trim() }.filter { it.isNotEmpty() }
@@ -1084,7 +1101,7 @@ class TransactionsViewModel @Inject constructor(
                 type = form.type,
                 amountMinorUnits = amountMinor,
                 categoryId = form.categoryId,
-                accountId = form.accountId,
+                accountId = requiredAccountId,
                 destinationAccountId = form.destinationAccountId,
                 description = form.description,
                 notes = form.notes,

@@ -208,6 +208,17 @@ data class AuthConfig(
 )
 
 @Serializable
+data class FriendLoanEntry(
+    val entryId: String,
+    val amountMinorUnits: Long,
+    val accountId: String = "",
+    val entryDate: String, // ISO yyyy-MM-dd
+    val note: String? = null,
+    val excludedFromBank: Boolean = false,
+    val createdAt: String
+)
+
+@Serializable
 data class FriendLoanPayment(
     val paymentId: String,
     val amountMinorUnits: Long,
@@ -240,9 +251,10 @@ data class FriendLoan(
     val lastSmsSentAt: String? = null, // ISO UTC Instant
     val lastAutoSmsDate: String? = null, // ISO yyyy-MM-dd for strict idempotency
     val lastSmsError: String? = null,
-    val isPaidDirectlyForBorrower: Boolean = false,
+    val isPaidDirectlyForBorrower: Boolean = false, // Used as "exclude from bank/cash" for both BORROWED and LENT
     val isSettled: Boolean = false,
     val isAmountHidden: Boolean = false,
+    val entries: List<FriendLoanEntry> = emptyList(),
     val payments: List<FriendLoanPayment> = emptyList(),
     val createdAt: String,
     val updatedAt: String

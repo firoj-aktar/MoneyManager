@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.AccountBalance
@@ -68,12 +69,15 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.moneymanager.app.core.domain.CashDenominationCalculator
 import com.moneymanager.app.core.model.BudgetAlertLevel
+import com.moneymanager.app.core.model.CashDenominationKind
 import com.moneymanager.app.core.model.PaymentMethod
 import com.moneymanager.app.core.model.TransactionType
 import java.math.BigDecimal
@@ -1242,6 +1246,87 @@ fun <T> ResponsiveExpandableGrid(
                             modifier = Modifier.size(16.dp)
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+private val IndianNoteDenominations = listOf(500, 200, 100, 50, 20, 10)
+private val IndianCoinDenominations = listOf(20, 10, 5, 2, 1)
+
+@Composable
+fun CashDenominationCountFields(
+    title: String,
+    counts: Map<String, String>,
+    isChangeReturned: Boolean,
+    onCountChange: (CashDenominationKind, Int, String, Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold
+        )
+        DenominationGroupGrid(
+            groupLabel = "Notes",
+            kind = CashDenominationKind.NOTE,
+            denominations = IndianNoteDenominations,
+            counts = counts,
+            isChangeReturned = isChangeReturned,
+            onCountChange = onCountChange
+        )
+        DenominationGroupGrid(
+            groupLabel = "Coins",
+            kind = CashDenominationKind.COIN,
+            denominations = IndianCoinDenominations,
+            counts = counts,
+            isChangeReturned = isChangeReturned,
+            onCountChange = onCountChange
+        )
+    }
+}
+
+@Composable
+private fun DenominationGroupGrid(
+    groupLabel: String,
+    kind: CashDenominationKind,
+    denominations: List<Int>,
+    counts: Map<String, String>,
+    isChangeReturned: Boolean,
+    onCountChange: (CashDenominationKind, Int, String, Boolean) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = groupLabel,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        denominations.chunked(3).forEach { rowDenoms ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                rowDenoms.forEach { denom ->
+                    val key = CashDenominationCalculator.inputKey(kind, denom)
+                    AppTextField(
+                        value = counts[key].orEmpty(),
+                        onValueChange = { raw ->
+                            onCountChange(kind, denom, raw.filter(Char::isDigit).take(5), isChangeReturned)
+                        },
+                        label = { Text("₹$denom") },
+                        placeholder = { Text("0") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                repeat(3 - rowDenoms.size) {
+                    Spacer(modifier = Modifier.weight(1f))
                 }
             }
         }

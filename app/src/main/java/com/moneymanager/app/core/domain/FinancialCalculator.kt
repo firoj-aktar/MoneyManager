@@ -183,18 +183,23 @@ object FinancialCalculator {
             }
         }
         for (loan in friendLoans) {
-            if (loan.accountId.isNotBlank() && loan.accountId == account.accountId) {
+            if (loan.entries.isNotEmpty()) {
+                for (entry in loan.entries) {
+                    if (!entry.excludedFromBank && entry.accountId.isNotBlank() && entry.accountId == account.accountId) {
+                        balance = when (loan.loanType) {
+                            FriendLoanType.LENT -> safeSubtract(balance, entry.amountMinorUnits)
+                            FriendLoanType.BORROWED -> safeAdd(balance, entry.amountMinorUnits)
+                        }
+                    }
+                }
+            } else if (!loan.isPaidDirectlyForBorrower && loan.accountId.isNotBlank() && loan.accountId == account.accountId) {
                 balance = when (loan.loanType) {
                     FriendLoanType.LENT -> safeSubtract(balance, loan.amountMinorUnits)
-                    FriendLoanType.BORROWED -> if (loan.isPaidDirectlyForBorrower) {
-                        balance
-                    } else {
-                        safeAdd(balance, loan.amountMinorUnits)
-                    }
+                    FriendLoanType.BORROWED -> safeAdd(balance, loan.amountMinorUnits)
                 }
             }
             for (payment in loan.payments) {
-                if (payment.accountId == account.accountId) {
+                if (payment.accountId.isNotBlank() && payment.accountId == account.accountId) {
                     balance = when (loan.loanType) {
                         FriendLoanType.LENT -> safeAdd(balance, payment.amountMinorUnits)
                         FriendLoanType.BORROWED -> safeSubtract(balance, payment.amountMinorUnits)
